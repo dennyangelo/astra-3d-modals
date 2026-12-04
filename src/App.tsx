@@ -6,8 +6,10 @@ import {
   Download,
   Film,
   Layers,
+  Palette,
   Pause,
   Play,
+  RotateCcw,
   RotateCw,
   Sliders,
   X,
@@ -18,13 +20,19 @@ import {
   CameraPresetId,
 } from './three/AstraViewport';
 import {
+  CAR_PAINT_PRESETS,
   createSingleDoorState,
+  DEFAULT_BG_COLOR,
+  DEFAULT_CAR_COLOR,
+  DEFAULT_FLOOR_COLOR,
+  DEFAULT_GLOW_COLOR,
+  DEFAULT_PLATE_TEXT,
   DOOR_PRESETS,
   DoorPartId,
   DoorStateMap,
   ExportProgressState,
+  FLOOR_COLOR_PRESETS,
   GLOW_COLORS,
-  GlowColorId,
   LOOP_DURATIONS,
   LoopDurationSec,
   SCENE_BACKDROPS,
@@ -34,7 +42,7 @@ import {
   VideoResolutionId,
 } from './three/carTypes';
 
-type DockTab = 'deuren' | 'export' | 'camera';
+type DockTab = 'deuren' | 'stijl' | 'export' | 'camera';
 
 const CAMERA_LABELS: Array<{ id: CameraPresetId; label: string }> = [
   { id: 'hero', label: 'Hero 3/4' },
@@ -46,13 +54,18 @@ const CAMERA_LABELS: Array<{ id: CameraPresetId; label: string }> = [
 export default function App() {
   const viewportRef = useRef<AstraViewportHandle | null>(null);
 
-  // Start with Linksvoor door open so the pulsing running glow & 360° spin are immediately visible!
+  // Defaults match the user's exact black Astra J Sports Tourer ("MAXIMUS"), crimson glow & dark studio
   const [doorStates, setDoorStates] = useState<DoorStateMap>(() =>
     createSingleDoorState('linksvoor')
   );
   const [multiDoorMode, setMultiDoorMode] = useState<boolean>(false);
-  const [glowColorId, setGlowColorId] = useState<GlowColorId>('red');
-  const [plateText, setPlateText] = useState<string>('MAXIMUS');
+  const [plateText, setPlateText] = useState<string>(DEFAULT_PLATE_TEXT);
+  const [carColorHex, setCarColorHex] = useState<string>(DEFAULT_CAR_COLOR);
+  const [glowColorHex, setGlowColorHex] = useState<string>(DEFAULT_GLOW_COLOR);
+  const [floorColorHex, setFloorColorHex] =
+    useState<string>(DEFAULT_FLOOR_COLOR);
+  const [backgroundColorHex, setBackgroundColorHex] =
+    useState<string>(DEFAULT_BG_COLOR);
   const [backdrop, setBackdrop] = useState<SceneBackdropId>('studio-dark');
   const [autoSpin, setAutoSpin] = useState<boolean>(true);
   const [loopDurationSec, setLoopDurationSec] = useState<LoopDurationSec>(16);
@@ -73,7 +86,8 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
       ) {
         return;
       }
@@ -91,7 +105,6 @@ export default function App() {
         if (multiDoorMode) {
           return { ...prev, [partId]: !prev[partId] };
         }
-        // Single-part mode: clicking an already open door closes it; otherwise opens only that part
         return createSingleDoorState(prev[partId] ? null : partId);
       });
     },
@@ -101,6 +114,23 @@ export default function App() {
   const handleCloseAll = useCallback(() => {
     setDoorStates(createSingleDoorState(null));
   }, []);
+
+  const handleResetAppearance = useCallback(() => {
+    setPlateText(DEFAULT_PLATE_TEXT);
+    setCarColorHex(DEFAULT_CAR_COLOR);
+    setGlowColorHex(DEFAULT_GLOW_COLOR);
+    setFloorColorHex(DEFAULT_FLOOR_COLOR);
+    setBackgroundColorHex(DEFAULT_BG_COLOR);
+    setBackdrop('studio-dark');
+  }, []);
+
+  const isCustomAppearance =
+    plateText !== DEFAULT_PLATE_TEXT ||
+    carColorHex.toLowerCase() !== DEFAULT_CAR_COLOR.toLowerCase() ||
+    glowColorHex.toLowerCase() !== DEFAULT_GLOW_COLOR.toLowerCase() ||
+    floorColorHex.toLowerCase() !== DEFAULT_FLOOR_COLOR.toLowerCase() ||
+    backgroundColorHex.toLowerCase() !== DEFAULT_BG_COLOR.toLowerCase() ||
+    backdrop !== 'studio-dark';
 
   const openPartIds = (Object.keys(doorStates) as DoorPartId[]).filter(
     (k) => doorStates[k]
@@ -154,7 +184,10 @@ export default function App() {
       <AstraViewport
         ref={viewportRef}
         doorStates={doorStates}
-        glowColorId={glowColorId}
+        glowColorHex={glowColorHex}
+        carColorHex={carColorHex}
+        floorColorHex={floorColorHex}
+        backgroundColorHex={backgroundColorHex}
         plateText={plateText}
         backdrop={backdrop}
         autoSpin={autoSpin}
@@ -170,13 +203,13 @@ export default function App() {
             Opel Astra J Sports Tourer
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums whitespace-nowrap">
-            <span>NL {plateText.trim().toUpperCase() || 'MAXIMUS'}</span>
+            <span>NL {plateText.trim().toUpperCase() || DEFAULT_PLATE_TEXT}</span>
             <span aria-hidden="true">·</span>
             <span>{activeStatusSummary}</span>
           </div>
         </div>
 
-        {/* Minimal Top-Right Quick Spin Indicator / Pause */}
+        {/* Minimal Top-Right Quick Spin Control */}
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
@@ -196,7 +229,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Error Banner (if recording fails or unsupported codec) */}
+      {/* Error Banner */}
       {exportError && (
         <div
           role="alert"
@@ -216,7 +249,7 @@ export default function App() {
 
       {/* Unified Collapsible Bottom Control Dock (Zero Viewport Center Occlusion) */}
       <div
-        className={`fixed left-1/2 -translate-x-1/2 z-20 w-[min(940px,94vw)] transition-transform duration-300 ease-out ${
+        className={`fixed left-1/2 -translate-x-1/2 z-20 w-[min(960px,94vw)] transition-transform duration-300 ease-out ${
           dockCollapsed
             ? 'bottom-0 translate-y-[calc(100%-36px)]'
             : 'bottom-5 translate-y-0'
@@ -243,9 +276,8 @@ export default function App() {
           </button>
         </div>
 
-        {/* Main Dock Panel (Solid dark surface — no backdrop-filter over WebGL) */}
+        {/* Main Dock Panel */}
         <div className="bg-[#0D1119]/96 border border-slate-800/95 rounded-2xl shadow-2xl overflow-hidden">
-          {/* Active Recording Progress Bar */}
           {exportProgress.active ? (
             <div className="p-5 space-y-3">
               <div className="flex items-center justify-between gap-4">
@@ -293,13 +325,14 @@ export default function App() {
                 >
                   {(
                     [
-                      { id: 'deuren', label: 'Deuren & Glow', icon: Layers },
-                      { id: 'export', label: '4K / 1080p Video', icon: Film },
+                      { id: 'deuren', label: 'Deuren', icon: Layers },
                       {
-                        id: 'camera',
-                        label: 'Camera & Kenteken',
-                        icon: Sliders,
+                        id: 'stijl',
+                        label: 'Kenteken & Kleuren',
+                        icon: Palette,
                       },
+                      { id: 'export', label: '4K / 1080p Video', icon: Film },
+                      { id: 'camera', label: 'Camera', icon: Sliders },
                     ] as const
                   ).map((tab) => {
                     const Icon = tab.icon;
@@ -324,7 +357,7 @@ export default function App() {
                   })}
                 </div>
 
-                {/* Primary Export CTA right inside the dock header */}
+                {/* Primary Export CTA */}
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -373,20 +406,22 @@ export default function App() {
                       </button>
                     </div>
 
-                    {/* Running Glow Color + Multi-Door Mode + Quick Backdrop */}
+                    {/* Quick Glow Swatches + Multi-Door Mode + Shortcut to Colors */}
                     <div className="flex flex-wrap items-center justify-between gap-4 pt-1 border-t border-slate-800/70">
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-slate-400 whitespace-nowrap">
-                          Lopende glow:
+                          Glow:
                         </span>
                         <div className="flex items-center gap-1.5">
                           {GLOW_COLORS.map((c) => {
-                            const active = glowColorId === c.id;
+                            const active =
+                              glowColorHex.toLowerCase() ===
+                              c.primaryHex.toLowerCase();
                             return (
                               <button
                                 key={c.id}
                                 type="button"
-                                onClick={() => setGlowColorId(c.id)}
+                                onClick={() => setGlowColorHex(c.primaryHex)}
                                 title={c.label}
                                 aria-label={`Glow kleur ${c.label}`}
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors cursor-pointer whitespace-nowrap ${
@@ -406,6 +441,21 @@ export default function App() {
                               </button>
                             );
                           })}
+                          <label
+                            title="Eigen glow kleur kiezen"
+                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-800 hover:border-slate-600 text-xs text-slate-300 cursor-pointer"
+                          >
+                            <input
+                              type="color"
+                              value={glowColorHex}
+                              onChange={(e) => setGlowColorHex(e.target.value)}
+                              aria-label="Eigen glow kleur kiezen"
+                              className="w-4 h-4 bg-transparent border-0 p-0 cursor-pointer"
+                            />
+                            <span className="hidden md:inline text-[11px] text-slate-400">
+                              Eigen
+                            </span>
+                          </label>
                         </div>
                       </div>
 
@@ -427,12 +477,236 @@ export default function App() {
 
                         <button
                           type="button"
-                          onClick={() => setActiveTab('export')}
+                          onClick={() => setActiveTab('stijl')}
                           className="px-3 py-1 rounded-lg border border-slate-800 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap"
                         >
-                          Alle 6 als video...
+                          Kenteken &amp; kleuren...
                         </button>
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'stijl' && (
+                  <div className="space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
+                      {/* 1. NL License Plate Input */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="plate-input"
+                          className="block text-xs text-slate-400"
+                        >
+                          NL Kenteken
+                        </label>
+                        <div className="flex items-center rounded-lg overflow-hidden border border-slate-700 bg-[#F3BE08]">
+                          <span className="px-2 py-2 text-[11px] font-bold bg-[#0B3B99] text-white shrink-0">
+                            NL
+                          </span>
+                          <input
+                            id="plate-input"
+                            type="text"
+                            value={plateText}
+                            maxLength={10}
+                            placeholder={DEFAULT_PLATE_TEXT}
+                            onChange={(e) =>
+                              setPlateText(e.target.value.toUpperCase())
+                            }
+                            className="w-full px-2 py-1.5 bg-transparent text-xs font-display font-bold tracking-wider text-slate-950 uppercase focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {/* 2. Car Paint Color */}
+                      <div className="space-y-1.5">
+                        <span className="block text-xs text-slate-400">
+                          Kleur auto
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {CAR_PAINT_PRESETS.map((p) => {
+                            const active =
+                              carColorHex.toLowerCase() === p.hex.toLowerCase();
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => setCarColorHex(p.hex)}
+                                title={p.label}
+                                aria-label={`Autokleur ${p.label}`}
+                                className={`w-6 h-6 rounded-md border transition-transform cursor-pointer ${
+                                  active
+                                    ? 'border-white scale-110'
+                                    : 'border-slate-700 hover:border-slate-400'
+                                }`}
+                                style={{ backgroundColor: p.hex }}
+                              />
+                            );
+                          })}
+                          <label
+                            title="Eigen autokleur kiezen"
+                            className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-slate-700 hover:border-slate-400 bg-[#121722] cursor-pointer overflow-hidden"
+                          >
+                            <input
+                              type="color"
+                              value={carColorHex}
+                              onChange={(e) => setCarColorHex(e.target.value)}
+                              aria-label="Eigen autokleur kiezen"
+                              className="w-8 h-8 border-0 p-0 cursor-pointer bg-transparent"
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* 3. Glow Color */}
+                      <div className="space-y-1.5">
+                        <span className="block text-xs text-slate-400">
+                          Kleur glow
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {GLOW_COLORS.map((c) => {
+                            const active =
+                              glowColorHex.toLowerCase() ===
+                              c.primaryHex.toLowerCase();
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => setGlowColorHex(c.primaryHex)}
+                                title={c.label}
+                                aria-label={`Glow kleur ${c.label}`}
+                                className={`w-6 h-6 rounded-md border transition-transform cursor-pointer ${
+                                  active
+                                    ? 'border-white scale-110'
+                                    : 'border-slate-700 hover:border-slate-400'
+                                }`}
+                                style={{ backgroundColor: c.swatch }}
+                              />
+                            );
+                          })}
+                          <label
+                            title="Eigen glow kleur kiezen"
+                            className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-slate-700 hover:border-slate-400 bg-[#121722] cursor-pointer overflow-hidden"
+                          >
+                            <input
+                              type="color"
+                              value={glowColorHex}
+                              onChange={(e) => setGlowColorHex(e.target.value)}
+                              aria-label="Eigen glow kleur kiezen"
+                              className="w-8 h-8 border-0 p-0 cursor-pointer bg-transparent"
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* 4. Floor / Underground Color */}
+                      <div className="space-y-1.5">
+                        <span className="block text-xs text-slate-400">
+                          Kleur ondergrond
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {FLOOR_COLOR_PRESETS.map((f) => {
+                            const active =
+                              floorColorHex.toLowerCase() ===
+                              f.hex.toLowerCase();
+                            return (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => {
+                                  setFloorColorHex(f.hex);
+                                  if (backdrop !== 'studio-dark') {
+                                    setBackdrop('studio-dark');
+                                  }
+                                }}
+                                title={f.label}
+                                aria-label={`Ondergrond kleur ${f.label}`}
+                                className={`w-6 h-6 rounded-md border transition-transform cursor-pointer ${
+                                  active
+                                    ? 'border-white scale-110'
+                                    : 'border-slate-700 hover:border-slate-400'
+                                }`}
+                                style={{ backgroundColor: f.hex }}
+                              />
+                            );
+                          })}
+                          <label
+                            title="Eigen ondergrond kleur kiezen"
+                            className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-slate-700 hover:border-slate-400 bg-[#121722] cursor-pointer overflow-hidden"
+                          >
+                            <input
+                              type="color"
+                              value={floorColorHex}
+                              onChange={(e) => {
+                                setFloorColorHex(e.target.value);
+                                if (backdrop !== 'studio-dark') {
+                                  setBackdrop('studio-dark');
+                                }
+                              }}
+                              aria-label="Eigen ondergrond kleur kiezen"
+                              className="w-8 h-8 border-0 p-0 cursor-pointer bg-transparent"
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* 5. Background Mode & Custom Background Color */}
+                      <div className="space-y-1.5">
+                        <span className="block text-xs text-slate-400">
+                          Kleur achtergrond
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={backdrop}
+                            onChange={(e) =>
+                              setBackdrop(e.target.value as SceneBackdropId)
+                            }
+                            aria-label="Achtergrond modus"
+                            className="flex-1 min-w-0 px-2 py-1.5 text-xs font-medium text-slate-100 bg-[#121722] border border-slate-800 rounded-lg focus:outline-none focus:border-red-500 cursor-pointer"
+                          >
+                            {SCENE_BACKDROPS.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.label}
+                              </option>
+                            ))}
+                          </select>
+                          <label
+                            title="Eigen achtergrondkleur kiezen"
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-700 hover:border-slate-400 bg-[#121722] cursor-pointer overflow-hidden shrink-0"
+                          >
+                            <input
+                              type="color"
+                              value={backgroundColorHex}
+                              onChange={(e) => {
+                                setBackgroundColorHex(e.target.value);
+                                if (
+                                  backdrop !== 'studio-dark' &&
+                                  backdrop !== 'custom-color'
+                                ) {
+                                  setBackdrop('custom-color');
+                                }
+                              }}
+                              aria-label="Eigen achtergrondkleur kiezen"
+                              className="w-10 h-10 border-0 p-0 cursor-pointer bg-transparent"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Status & One-Click Reset to Default */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
+                      <span className="text-xs text-slate-400">
+                        Standaard: Saffierzwart · MAXIMUS · Rode glow · Donker
+                        Studio
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleResetAppearance}
+                        disabled={!isCustomAppearance}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-800 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-600 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Standaard herstellen</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -509,22 +783,20 @@ export default function App() {
                         <span className="block text-xs text-slate-400">
                           Video-achtergrond
                         </span>
-                        <div className="grid grid-cols-2 gap-1 p-1 bg-[#080B10] rounded-lg border border-slate-800/80">
+                        <select
+                          value={backdrop}
+                          onChange={(e) =>
+                            setBackdrop(e.target.value as SceneBackdropId)
+                          }
+                          aria-label="Video-achtergrond kiezen"
+                          className="w-full px-3 py-2 text-xs font-medium text-slate-100 bg-[#080B10] border border-slate-800/80 rounded-lg focus:outline-none focus:border-red-500 cursor-pointer"
+                        >
                           {SCENE_BACKDROPS.map((b) => (
-                            <button
-                              key={b.id}
-                              type="button"
-                              onClick={() => setBackdrop(b.id)}
-                              className={`py-1.5 px-2 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap truncate ${
-                                backdrop === b.id
-                                  ? 'bg-slate-800 text-white'
-                                  : 'text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
+                            <option key={b.id} value={b.id}>
                               {b.label}
-                            </button>
+                            </option>
                           ))}
-                        </div>
+                        </select>
                       </div>
                     </div>
 
@@ -578,73 +850,24 @@ export default function App() {
                 )}
 
                 {activeTab === 'camera' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
-                    {/* Camera Presets */}
-                    <div className="sm:col-span-6 space-y-1.5">
-                      <span className="block text-xs text-slate-400">
-                        Camerastandpunt (of sleep vrij met muis / scroll om te
-                        zoomen)
-                      </span>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                        {CAMERA_LABELS.map((cam) => (
-                          <button
-                            key={cam.id}
-                            type="button"
-                            onClick={() =>
-                              viewportRef.current?.setCameraPreset(cam.id)
-                            }
-                            className="px-2.5 py-2 text-xs font-medium text-slate-200 bg-[#121722] hover:bg-slate-800 border border-slate-800/90 rounded-lg transition-colors cursor-pointer whitespace-nowrap truncate"
-                          >
-                            {cam.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Dutch NL License Plate Editor (defaults to MAXIMUS) */}
-                    <div className="sm:col-span-3 space-y-1.5">
-                      <label
-                        htmlFor="plate-input"
-                        className="block text-xs text-slate-400"
-                      >
-                        NL Kenteken (voor &amp; achter)
-                      </label>
-                      <div className="flex items-center rounded-lg overflow-hidden border border-slate-700 bg-[#F3BE08]">
-                        <span className="px-2 py-1.5 text-[11px] font-bold bg-[#0B3B99] text-white">
-                          NL
-                        </span>
-                        <input
-                          id="plate-input"
-                          type="text"
-                          value={plateText}
-                          maxLength={10}
-                          onChange={(e) =>
-                            setPlateText(e.target.value.toUpperCase())
+                  <div className="space-y-2">
+                    <span className="block text-xs text-slate-400">
+                      Camerastandpunt (of sleep vrij met muis en scroll om te
+                      zoomen)
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {CAMERA_LABELS.map((cam) => (
+                        <button
+                          key={cam.id}
+                          type="button"
+                          onClick={() =>
+                            viewportRef.current?.setCameraPreset(cam.id)
                           }
-                          className="w-full px-2.5 py-1.5 bg-transparent text-xs font-display font-bold tracking-wider text-slate-950 uppercase focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Backdrop Quick Selector */}
-                    <div className="sm:col-span-3 space-y-1.5">
-                      <span className="block text-xs text-slate-400">
-                        Achtergrond
-                      </span>
-                      <select
-                        value={backdrop}
-                        onChange={(e) =>
-                          setBackdrop(e.target.value as SceneBackdropId)
-                        }
-                        aria-label="Achtergrond kiezen"
-                        className="w-full px-3 py-2 text-xs font-medium text-slate-100 bg-[#121722] border border-slate-800 rounded-lg focus:outline-none focus:border-red-500 cursor-pointer"
-                      >
-                        {SCENE_BACKDROPS.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.label}
-                          </option>
-                        ))}
-                      </select>
+                          className="px-3 py-2.5 text-xs font-medium text-slate-200 bg-[#121722] hover:bg-slate-800 border border-slate-800/90 rounded-xl transition-colors cursor-pointer whitespace-nowrap truncate"
+                        >
+                          {cam.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}

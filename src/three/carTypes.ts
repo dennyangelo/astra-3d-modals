@@ -143,7 +143,41 @@ export const VIDEO_RESOLUTIONS: VideoResolutionOption[] = [
   },
 ];
 
-export type SceneBackdropId = 'transparent' | 'studio-dark' | 'pure-black' | 'chroma-green';
+export interface ColorPreset {
+  id: string;
+  label: string;
+  hex: string;
+}
+
+export const DEFAULT_PLATE_TEXT = 'MAXIMUS';
+export const DEFAULT_CAR_COLOR = '#0d1016';
+export const DEFAULT_GLOW_COLOR = '#FF1428';
+export const DEFAULT_FLOOR_COLOR = '#0d1118';
+export const DEFAULT_BG_COLOR = '#0b0e14';
+
+export const CAR_PAINT_PRESETS: ColorPreset[] = [
+  { id: 'black', label: 'Saffierzwart', hex: '#0d1016' },
+  { id: 'silver', label: 'Zilver', hex: '#9aa4b2' },
+  { id: 'white', label: 'Wit', hex: '#e5e9f0' },
+  { id: 'graphite', label: 'Antraciet', hex: '#373e4a' },
+  { id: 'red', label: 'Rood', hex: '#8f111c' },
+  { id: 'blue', label: 'Blauw', hex: '#143366' },
+];
+
+export const FLOOR_COLOR_PRESETS: ColorPreset[] = [
+  { id: 'showroom-dark', label: 'Donker Studio', hex: '#0d1118' },
+  { id: 'asphalt', label: 'Asfalt', hex: '#262b33' },
+  { id: 'concrete', label: 'Beton', hex: '#555d69' },
+  { id: 'pure-black', label: 'Zwart', hex: '#050608' },
+  { id: 'white-studio', label: 'Wit Studio', hex: '#d8dee8' },
+];
+
+export type SceneBackdropId =
+  | 'transparent'
+  | 'studio-dark'
+  | 'pure-black'
+  | 'chroma-green'
+  | 'custom-color';
 
 export const SCENE_BACKDROPS: Array<{
   id: SceneBackdropId;
@@ -151,14 +185,14 @@ export const SCENE_BACKDROPS: Array<{
   hint: string;
 }> = [
   {
+    id: 'studio-dark',
+    label: 'Donker Studio',
+    hint: 'Showroom met vloer & subtiele schaduw',
+  },
+  {
     id: 'transparent',
     label: 'Transparant',
     hint: 'WebM VP9 met echt alfakanaal',
-  },
-  {
-    id: 'chroma-green',
-    label: 'Chroma Green',
-    hint: 'Felgroen (#00FF00) voor elke video-editor',
   },
   {
     id: 'pure-black',
@@ -166,9 +200,14 @@ export const SCENE_BACKDROPS: Array<{
     hint: 'Diepzwart (#000000) achtergrond',
   },
   {
-    id: 'studio-dark',
-    label: 'Donker Studio',
-    hint: 'Showroom met subtiele vloerschaduw',
+    id: 'chroma-green',
+    label: 'Chroma Green',
+    hint: 'Felgroen (#00FF00) voor elke video-editor',
+  },
+  {
+    id: 'custom-color',
+    label: 'Eigen kleur',
+    hint: 'Vrije achtergrondkleur naar keuze',
   },
 ];
 

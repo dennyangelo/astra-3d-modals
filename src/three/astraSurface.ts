@@ -88,96 +88,96 @@ function sampleSpline2D(
 
 export const Z_REAR = -2.35;
 export const Z_FRONT = 2.35;
-export const Z_NOSE_WRAP_START = 1.66;
+export const Z_NOSE_WRAP_START = 1.70;
 export const Z_REAR_WRAP_START = -1.72;
 
 export const WHEEL_FRONT_Z = 1.39;
 export const WHEEL_REAR_Z = -1.32;
-export const WHEEL_RADIUS = 0.332;
-export const WHEEL_ARCH_R = 0.368;
-export const WHEEL_ARCH_SPAN = 0.372; // Cleanly clear of rear door (-0.90) & front door (0.88)!
+export const WHEEL_RADIUS = 0.336;
+export const WHEEL_ARCH_R = 0.362;
+export const WHEEL_ARCH_SPAN = 0.368; // Tight concentric circular opening cleanly clear of doors!
 
 export const DOOR_FRONT_Z_MIN = -0.02;
 export const DOOR_FRONT_Z_MAX = 0.88;
 export const DOOR_REAR_Z_MIN = -0.90;
 export const DOOR_REAR_Z_MAX = -0.06;
 export const HOOD_Z_MIN = 1.05;
-export const HOOD_Z_MAX = 2.12;
+export const HOOD_Z_MAX = 2.16;
 export const TAILGATE_HINGE_Z = -1.96;
 export const TAILGATE_LOWER_SEAM_Z = -2.18;
 
 const Y_ROCKER_KEYS: Array<[number, number]> = [
-  [-2.35, 0.31],
-  [-2.20, 0.225],
-  [-1.82, 0.175],
+  [-2.35, 0.215],
+  [-2.20, 0.195],
+  [-1.82, 0.174],
   [-1.32, 0.165],
   [0.0, 0.165],
   [1.39, 0.165],
-  [1.88, 0.175],
-  [2.18, 0.21],
-  [2.35, 0.295],
+  [1.88, 0.170],
+  [2.18, 0.178],
+  [2.35, 0.188],
 ];
 
 const Y_BELT_KEYS: Array<[number, number]> = [
-  [-2.35, 0.635],
-  [-2.22, 0.84],
+  [-2.35, 0.675],
+  [-2.22, 0.842],
   [-1.98, 0.915],
   [-1.66, 0.93],
   [-1.32, 0.918],
   [-0.5, 0.888],
   [0.25, 0.858],
   [1.02, 0.832],
-  [1.48, 0.792],
-  [1.86, 0.715],
-  [2.12, 0.632],
-  [2.26, 0.542],
-  [2.35, 0.435],
+  [1.48, 0.805],
+  [1.86, 0.758],
+  [2.12, 0.708],
+  [2.26, 0.665],
+  [2.35, 0.625],
 ];
 
-// Slightly lower & more gracefully arched roof crown (peak 1.345m -> sleeker Astra J Sports Tourer!)
+// Sleek, flatter wagon roof crown (peak 1.338m) with authentic Astra J front nose & upright tailgate
 const Y_TOP_KEYS: Array<[number, number]> = [
-  [-2.35, 0.635],
-  [-2.25, 0.875],
-  [-2.11, 1.115],
-  [-1.96, 1.258],
-  [-1.66, 1.308],
-  [-1.00, 1.336],
-  [-0.22, 1.345],
-  [0.22, 1.312],
+  [-2.35, 0.675],
+  [-2.25, 0.882],
+  [-2.11, 1.118],
+  [-1.96, 1.268],
+  [-1.66, 1.320],
+  [-1.00, 1.335],
+  [-0.22, 1.338],
+  [0.22, 1.318],
   [0.64, 1.125],
   [1.04, 0.870],
-  [1.48, 0.838],
-  [1.86, 0.762],
-  [2.12, 0.658],
-  [2.26, 0.552],
-  [2.35, 0.435],
+  [1.48, 0.845],
+  [1.86, 0.788],
+  [2.12, 0.728],
+  [2.26, 0.678],
+  [2.35, 0.625],
 ];
 
 const FLANK_HW_KEYS: Array<[number, number]> = [
-  [-1.72, 0.912],
-  [-1.52, 0.925],
+  [-1.72, 0.914],
+  [-1.52, 0.926],
   [-1.32, 0.936],
   [-0.60, 0.914],
   [0.18, 0.908],
   [0.88, 0.914],
   [1.39, 0.932],
-  [1.66, 0.908],
+  [1.70, 0.908],
 ];
 
-// Narrower, more softly domed roof shoulder width so the upper body is visibly rounder & less boxy
+// Broader, flatter roof shoulder width so the top roof surface is sleek & flat with soft rounded corners
 const ROOF_HW_KEYS: Array<[number, number]> = [
   [-2.35, 0.0],
-  [-2.22, 0.31],
-  [-2.02, 0.448],
-  [-1.74, 0.492],
-  [-1.08, 0.512],
-  [-0.22, 0.518],
-  [0.22, 0.506],
-  [0.68, 0.558],
-  [1.04, 0.652],
-  [1.52, 0.635],
-  [1.88, 0.54],
-  [2.14, 0.345],
+  [-2.22, 0.34],
+  [-2.02, 0.495],
+  [-1.74, 0.555],
+  [-1.08, 0.582],
+  [-0.22, 0.586],
+  [0.22, 0.568],
+  [0.68, 0.588],
+  [1.04, 0.658],
+  [1.52, 0.648],
+  [1.88, 0.578],
+  [2.16, 0.39],
   [2.35, 0.0],
 ];
 
@@ -194,8 +194,9 @@ export function evalYTop(z: number): number {
 }
 
 /**
- * Generously rounded elliptical plan-view half-width wrapping cleanly to x = 0
- * at both front nose and rear bumper.
+ * Authentic Opel Astra J rounded superellipse plan-view half-width wrapping cleanly to x = 0:
+ *  - Broad, planted pre-facelift front bumper shoulders (`05-TSK-4`)
+ *  - Full, smoothly rounded station-wagon rear bumper corners (`GG JR 607`)
  */
 export function evalHalfWidth(z: number): number {
   if (z > Z_NOSE_WRAP_START) {
@@ -205,7 +206,7 @@ export function evalHalfWidth(z: number): number {
       0,
       1
     );
-    return baseHw * Math.pow(Math.max(0, 1 - Math.pow(u, 1.84)), 0.52);
+    return baseHw * Math.pow(Math.max(0, 1 - Math.pow(u, 2.38)), 0.44);
   }
   if (z < Z_REAR_WRAP_START) {
     const baseHw = sampleCurve1D(FLANK_HW_KEYS, Z_REAR_WRAP_START);
@@ -214,7 +215,7 @@ export function evalHalfWidth(z: number): number {
       0,
       1
     );
-    return baseHw * Math.pow(Math.max(0, 1 - Math.pow(u, 1.92)), 0.50);
+    return baseHw * Math.pow(Math.max(0, 1 - Math.pow(u, 2.68)), 0.43);
   }
   return sampleCurve1D(FLANK_HW_KEYS, z);
 }
@@ -234,10 +235,22 @@ export function evalWheelArchHeight(z: number): number | null {
   for (const wz of [WHEEL_FRONT_Z, WHEEL_REAR_Z]) {
     const dz = Math.abs(z - wz);
     if (dz < WHEEL_ARCH_SPAN - 1e-5) {
-      const u = dz / WHEEL_ARCH_SPAN;
       const yBot = evalYRocker(z);
-      const h = WHEEL_RADIUS + WHEEL_ARCH_R - yBot;
-      return yBot + h * Math.pow(Math.max(0, 1 - u * u), 0.36);
+      const R = WHEEL_ARCH_R;
+      const dzJoin = R * 0.985;
+      if (dz <= dzJoin) {
+        return Math.max(
+          yBot,
+          WHEEL_RADIUS + Math.sqrt(Math.max(0, R * R - dz * dz))
+        );
+      }
+      const edgeU = THREE.MathUtils.clamp(
+        (dz - dzJoin) / (WHEEL_ARCH_SPAN - dzJoin),
+        0,
+        1
+      );
+      const yJoin = WHEEL_RADIUS + Math.sqrt(R * R - dzJoin * dzJoin);
+      return THREE.MathUtils.lerp(yJoin, yBot, Math.pow(edgeU, 0.72));
     }
   }
   return null;
@@ -286,16 +299,16 @@ export function evalStationSurface(
   const p2: [number, number] = [hw * 1.0, yBot + flankH * 0.54];
   const p3: [number, number] = [hw * 0.895, yBelt];
 
-  // Rounder, more organic greenhouse dome (gentler arch through p4 -> p5 -> crown p6)
+  // Sleeker, flatter roof top with soft rounded rail shoulders (less bubbly dome across the roof!)
   const p4x = THREE.MathUtils.lerp(
     hw * 0.64,
-    THREE.MathUtils.lerp(hw * 0.895, rhw, 0.54) + 0.045,
+    THREE.MathUtils.lerp(hw * 0.895, rhw, 0.52) + 0.036,
     cabinBlend
   );
-  const p4y = yBelt + greenH * 0.46;
+  const p4y = yBelt + greenH * 0.50;
 
-  const p5x = THREE.MathUtils.lerp(hw * 0.33, rhw, cabinBlend);
-  const p5y = yBelt + greenH * 0.825;
+  const p5x = THREE.MathUtils.lerp(hw * 0.34, rhw, cabinBlend);
+  const p5y = yBelt + greenH * THREE.MathUtils.lerp(0.84, 0.955, cabinBlend);
 
   const p6: [number, number] = [0, yTop];
 
@@ -310,15 +323,26 @@ export function evalStationSurface(
   let xAbs = Math.max(0, rawX);
   let zOut = z;
 
-  // Smooth 3D vertical bumper rounding on front nose & rear tail
-  if (z > 1.92) {
-    const uFront = THREE.MathUtils.smoothstep(z, 1.92, Z_FRONT);
-    const vertArc = Math.sin(THREE.MathUtils.clamp(t / 0.72, 0, 1) * Math.PI);
-    zOut += 0.068 * uFront * vertArc;
-  } else if (z < -1.94) {
-    const uRear = THREE.MathUtils.smoothstep(-z, 1.94, -Z_REAR);
-    const vertArc = Math.sin(THREE.MathUtils.clamp(t / 0.64, 0, 1) * Math.PI);
-    zOut -= 0.056 * uRear * vertArc;
+  // Smooth 3D vertical bumper rounding on front nose & sculpted protruding rear bumper shelf!
+  if (z > 1.88) {
+    const uFront = THREE.MathUtils.smoothstep(z, 1.88, Z_FRONT);
+    const vertArc = Math.sin(
+      Math.pow(THREE.MathUtils.clamp(t, 0, 1), 0.72) * Math.PI
+    );
+    // Subtle lower chin projection + smooth upper nose roll into hood
+    const lowerChin = 0.018 * THREE.MathUtils.smoothstep(t, 0.0, 0.24) * (1 - THREE.MathUtils.smoothstep(t, 0.35, 0.65));
+    zOut += (0.052 * vertArc + lowerChin) * uFront;
+  } else if (z < -1.86) {
+    const uRear = THREE.MathUtils.smoothstep(-z, 1.86, -Z_REAR);
+    // Authentic Astra J Sports Tourer protruding lower rear bumper shelf (peaks cleanly around t = 0.22..0.36)
+    // and smoothly steps inward above the bumper shelf into the upright tailgate!
+    const bumperBelly = Math.sin(
+      THREE.MathUtils.clamp((t - 0.02) / 0.42, 0, 1) * Math.PI
+    );
+    const upperTailArc = Math.sin(
+      Math.pow(THREE.MathUtils.clamp(t, 0, 1), 0.85) * Math.PI
+    );
+    zOut -= (0.026 * upperTailArc + 0.044 * bumperBelly) * uRear;
   }
 
   // Subtle sculpted Opel Astra J side-blade crease on doors

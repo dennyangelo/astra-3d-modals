@@ -26,7 +26,8 @@ export interface BodyTexturePack {
  *    so doors NEVER develop holes!
  */
 export function createAstraBodyTexturePack(
-  maxAnisotropy = 8
+  maxAnisotropy = 8,
+  paintHex = '#0d1016'
 ): BodyTexturePack {
   const W = 2048;
   const H = 1024;
@@ -53,8 +54,8 @@ export function createAstraBodyTexturePack(
   const oaCtx = opaqueAlphaLayer.ctx;
   const gaCtx = glassAlphaLayer.ctx;
 
-  // 1. Base glossy sapphire-black metallic automotive paint (100% opaque body, 0% glass)
-  cCtx.fillStyle = '#0d1016';
+  // 1. Base glossy metallic automotive paint (defaults to sapphire black #0d1016, supports any custom car color!)
+  cCtx.fillStyle = paintHex;
   cCtx.fillRect(0, 0, W, H);
   rCtx.fillStyle = 'rgb(38, 38, 38)';
   rCtx.fillRect(0, 0, W, H);
@@ -259,90 +260,8 @@ export function createAstraBodyTexturePack(
   oaCtx.stroke();
   oaCtx.restore();
 
-  // 4. SWEPT-BACK CRYSTAL OPEL ASTRA J HEADLIGHTS
-  const hlPath = (ctx: CanvasRenderingContext2D) => {
-    ctx.beginPath();
-    ctx.moveTo(zToX(2.22), tToY(0.32));
-    ctx.quadraticCurveTo(zToX(2.02), tToY(0.36), zToX(1.78), tToY(0.47));
-    ctx.quadraticCurveTo(zToX(1.98), tToY(0.56), zToX(2.22), tToY(0.51));
-    ctx.quadraticCurveTo(zToX(2.27), tToY(0.42), zToX(2.22), tToY(0.32));
-    ctx.closePath();
-  };
-  cCtx.save();
-  hlPath(cCtx);
-  const hlGrad = cCtx.createLinearGradient(
-    zToX(1.78),
-    tToY(0.55),
-    zToX(2.25),
-    tToY(0.32)
-  );
-  hlGrad.addColorStop(0, '#d2dce8');
-  hlGrad.addColorStop(0.35, '#98a3b2');
-  hlGrad.addColorStop(0.72, '#2d3440');
-  hlGrad.addColorStop(1, '#12161e');
-  cCtx.fillStyle = hlGrad;
-  cCtx.fill();
-
-  cCtx.strokeStyle = '#f4f8ff';
-  cCtx.lineWidth = 7;
-  cCtx.beginPath();
-  cCtx.moveTo(zToX(1.84), tToY(0.47));
-  cCtx.quadraticCurveTo(zToX(2.04), tToY(0.525), zToX(2.21), tToY(0.47));
-  cCtx.stroke();
-
-  cCtx.fillStyle = '#bcc6d4';
-  cCtx.beginPath();
-  cCtx.ellipse(zToX(2.07), tToY(0.43), 24, 18, -0.2, 0, Math.PI * 2);
-  cCtx.fill();
-  cCtx.fillStyle = '#1b222d';
-  cCtx.beginPath();
-  cCtx.ellipse(zToX(2.07), tToY(0.43), 13, 10, -0.2, 0, Math.PI * 2);
-  cCtx.fill();
-
-  hlPath(cCtx);
-  cCtx.strokeStyle = '#090b0f';
-  cCtx.lineWidth = 4;
-  cCtx.stroke();
-  cCtx.restore();
-
-  rCtx.save();
-  hlPath(rCtx);
-  rCtx.fillStyle = 'rgb(8, 8, 8)';
-  rCtx.fill();
-  rCtx.restore();
-
-  mCtx.save();
-  hlPath(mCtx);
-  mCtx.fillStyle = 'rgb(218, 218, 218)';
-  mCtx.fill();
-  mCtx.restore();
-
-  // 5. WIDE SMILING FRONT HONEYCOMB GRILLES (UPPER & LOWER)
-  const drawNoseGrilleBand = (zStart: number, tMin: number, tMax: number) => {
-    const x0 = zToX(zStart);
-    const x1 = zToX(Z_FRONT);
-    const y0 = tToY(tMax);
-    const y1 = tToY(tMin);
-    cCtx.save();
-    cCtx.fillStyle = '#06080b';
-    cCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
-    cCtx.strokeStyle = '#1f2530';
-    cCtx.lineWidth = 2;
-    for (let yy = y0; yy <= y1; yy += 10) {
-      cCtx.beginPath();
-      cCtx.moveTo(x0, yy);
-      cCtx.lineTo(x1, yy);
-      cCtx.stroke();
-    }
-    cCtx.restore();
-
-    rCtx.save();
-    rCtx.fillStyle = 'rgb(160, 160, 160)';
-    rCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
-    rCtx.restore();
-  };
-  drawNoseGrilleBand(2.02, 0.07, 0.30);
-  drawNoseGrilleBand(2.18, 0.38, 0.52);
+  // 4. FRONT GRILLES & HEADLIGHTS are rendered as exact symmetric 3D sculpted inserts
+  //    so the painted bumper stays 100% crisp and never shows half-clipped UV grille bands!
 
   // 6. PANEL SHUTLINES, FUEL FILLER DOOR & SILVER SIDE REPEATER
   cCtx.strokeStyle = '#040507';

@@ -55,6 +55,7 @@ export interface AstraStationRig {
   contactShadow: THREE.Mesh;
   updateGlowColors: (primaryHex: string, secondaryHex: string) => void;
   updatePlateText: (text: string) => void;
+  updateCarColor: (paintHex: string) => void;
   dispose: () => void;
 }
 
@@ -62,8 +63,8 @@ const DOOR_T_MIN = 0.06;
 const DOOR_T_MAX = 0.785; // Cleanly below windshield (t >= 0.808) so doors NEVER develop holes!
 const T_ARCH_BLEND = 0.56;
 const HOOD_T_MIN = 0.64;
-const TAILGATE_UPPER_T_MIN = 0.78;
-const TAILGATE_LOWER_T_MIN = 0.32;
+const TAILGATE_UPPER_T_MIN = 0.66;
+const TAILGATE_LOWER_T_MIN = 0.365;
 
 /**
  * Builds an authentic, precision 3D Chrome Opel Blitz Emblem:
@@ -75,17 +76,18 @@ const TAILGATE_LOWER_T_MIN = 0.32;
 function buildOpelBlitzEmblem(
   radius: number,
   chromeMat: THREE.Material,
-  backingMat: THREE.Material
+  backingMat: THREE.Material,
+  backingDepth = 0.006
 ): THREE.Group {
   const group = new THREE.Group();
 
-  // Subtle dark recessed circular backing so the chrome Blitz reads sharply on any angle
+  // Solid recessed circular plinth anchoring the emblem flush into the grille/tailgate
   const backDisc = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.94, radius * 0.96, 0.004, 36),
+    new THREE.CylinderGeometry(radius * 0.94, radius * 0.96, backingDepth, 36),
     backingMat
   );
   backDisc.rotation.x = Math.PI / 2;
-  backDisc.position.z = -0.002;
+  backDisc.position.z = -backingDepth * 0.5;
   group.add(backDisc);
 
   // Crisp beveled circular chrome outer ring
@@ -133,32 +135,41 @@ function buildOpelBlitzEmblem(
 }
 
 /**
- * Builds a gently curved 3D Dutch NL License Plate & black surround holder
- * so left/right edges hug the curved front bumper & curved rear tailgate with ZERO clipping!
+ * Builds a gently curved 3D Dutch NL License Plate & solid molded black holder plinth
+ * so the plate is physically seated flush onto the curved tailgate/bumper with ZERO gaps or clipping!
  */
 function buildCurvedPlateUnit(
   width: number,
   height: number,
   curveDepth: number,
   holderMat: THREE.Material,
-  plateFaceMat: THREE.Material
+  plateFaceMat: THREE.Material,
+  backingDepth = 0.026
 ): THREE.Group {
   const group = new THREE.Group();
   const segs = 16;
 
-  // Curved black surround backing plate (extruded depth via subdivided box curved along X)
-  const holderGeo = new THREE.BoxGeometry(width + 0.022, height + 0.016, 0.016, segs, 1, 1);
+  // Curved black surround holder extending backward by backingDepth to seat solidly into body
+  const holderGeo = new THREE.BoxGeometry(
+    width + 0.022,
+    height + 0.016,
+    backingDepth,
+    segs,
+    1,
+    1
+  );
+  // Shift so front face of holder sits at z = +0.008 and back extends inward to z = 0.008 - backingDepth
+  holderGeo.translate(0, 0, 0.008 - backingDepth * 0.5);
   const hPos = holderGeo.attributes.position;
   for (let i = 0; i < hPos.count; i++) {
     const x = hPos.getX(i);
     const u = x / ((width + 0.022) * 0.5);
-    const zCurved = hPos.getZ(i) - curveDepth * u * u;
-    hPos.setZ(i, zCurved);
+    hPos.setZ(i, hPos.getZ(i) - curveDepth * u * u);
   }
   holderGeo.computeVertexNormals();
   group.add(new THREE.Mesh(holderGeo, holderMat));
 
-  // Curved front yellow NL plate face sitting 1.5mm proud of holder front face
+  // Curved front yellow NL plate face sitting 1.8mm proud of holder front face
   const faceGeo = new THREE.PlaneGeometry(width, height, segs, 1);
   const fPos = faceGeo.attributes.position;
   for (let i = 0; i < fPos.count; i++) {
@@ -176,7 +187,10 @@ function buildCurvedPlateUnit(
  * Generates high-resolution 1024×1024 PBR maps PLUS razor-sharp window alpha masks
  * for the exact surface-carved Opel Astra J Sports Tourer rear tailgate.
  */
-function createRearTailgateTextures(maxAnisotropy = 8): BodyTexturePack {
+function createRearTailgateTextures(
+  maxAnisotropy = 8,
+  paintHex = '#0d1016'
+): BodyTexturePack {
   const W = 1024;
   const H = 1024;
 
@@ -198,7 +212,7 @@ function createRearTailgateTextures(maxAnisotropy = 8): BodyTexturePack {
   const oaCtx = opaqueAlphaLayer.ctx;
   const gaCtx = glassAlphaLayer.ctx;
 
-  cCtx.fillStyle = '#0d1016';
+  cCtx.fillStyle = paintHex;
   cCtx.fillRect(0, 0, W, H);
   rCtx.fillStyle = 'rgb(38, 38, 38)';
   rCtx.fillRect(0, 0, W, H);
@@ -211,14 +225,15 @@ function createRearTailgateTextures(maxAnisotropy = 8): BodyTexturePack {
 
   const vToY = (v: number) => (1 - v) * H;
 
-  // 1. Wide rounded-trapezoid Opel Astra J Sports Tourer rear window cutout
+  // 1. Wide continuous rounded-trapezoid Opel Astra J Sports Tourer rear window cutout
+  // Strictly inside tailgate cutout boundary (u >= 0.135 on both sides) so ZERO chassis corner notches appear!
   const glassPath = (ctx: CanvasRenderingContext2D) => {
     ctx.beginPath();
-    ctx.moveTo(W * 0.14, vToY(0.55));
-    ctx.quadraticCurveTo(W * 0.5, vToY(0.505), W * 0.86, vToY(0.55));
-    ctx.quadraticCurveTo(W * 0.90, vToY(0.75), W * 0.80, vToY(0.905));
-    ctx.quadraticCurveTo(W * 0.5, vToY(0.94), W * 0.20, vToY(0.905));
-    ctx.quadraticCurveTo(W * 0.10, vToY(0.75), W * 0.14, vToY(0.55));
+    ctx.moveTo(W * 0.165, vToY(0.545));
+    ctx.quadraticCurveTo(W * 0.5, vToY(0.505), W * 0.835, vToY(0.545));
+    ctx.quadraticCurveTo(W * 0.865, vToY(0.73), W * 0.79, vToY(0.905));
+    ctx.quadraticCurveTo(W * 0.5, vToY(0.94), W * 0.21, vToY(0.905));
+    ctx.quadraticCurveTo(W * 0.135, vToY(0.73), W * 0.165, vToY(0.545));
     ctx.closePath();
   };
 
@@ -259,13 +274,13 @@ function createRearTailgateTextures(maxAnisotropy = 8): BodyTexturePack {
   rCtx.fillStyle = 'rgb(14, 14, 14)';
   rCtx.fillRect(W * 0.36, vToY(0.968), W * 0.28, 15);
 
-  // 3. Softly curved license plate recess pocket shading
-  cCtx.fillStyle = '#07090d';
+  // 3. Softly curved license plate recess pocket shading (aligned cleanly with lowered straight rear plate)
+  cCtx.fillStyle = 'rgba(5, 7, 10, 0.65)';
   cCtx.beginPath();
-  cCtx.moveTo(W * 0.24, vToY(0.32));
-  cCtx.lineTo(W * 0.76, vToY(0.32));
-  cCtx.lineTo(W * 0.72, vToY(0.11));
-  cCtx.lineTo(W * 0.28, vToY(0.11));
+  cCtx.moveTo(W * 0.24, vToY(0.28));
+  cCtx.lineTo(W * 0.76, vToY(0.28));
+  cCtx.lineTo(W * 0.72, vToY(0.06));
+  cCtx.lineTo(W * 0.28, vToY(0.06));
   cCtx.closePath();
   cCtx.fill();
 
@@ -308,105 +323,118 @@ function createRearTailgateTextures(maxAnisotropy = 8): BodyTexturePack {
 }
 
 /**
- * Generates an authentic glossy ruby-red & frosted-clear Opel Astra J Sports Tourer
- * taillight lens texture matching the real rear photo 1:1:
- *  - Inner tailgate half: deep glowing ruby red with crisp frosted silver-pink reverse window in lower-inner zone
- *  - Outer wraparound half: luminous faceted ruby-red jewel optics with subtle lower indicator band
+ * Generates an authentic glossy ruby-red Opel Astra J Sports Tourer
+ * taillight lens texture matching the real rear photo (GG CP 642) 1:1:
+ *  - Clean deep ruby-red polycarbonate glass with ZERO swirly curves or artifacts
+ *  - Bright warm glowing crimson reflector chamber in the upper ~70%
+ *  - Crisp subtle horizontal smoked ruby-crystal lower strip (reverse / indicator lens)
+ *  - Smooth darker smoked-ruby glass perimeter & fender wraparound shading
  */
 function createAstraTaillightTexture(
   isInnerHalf: boolean,
   maxAnisotropy = 8
 ): THREE.CanvasTexture {
-  const W = 512;
-  const H = 256;
+  const W = 1024;
+  const H = 512;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  // Rich luminous Opel ruby-red base gradient
+  // 1. Pure, smooth glossy Opel ruby-red polycarbonate glass base
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#850914');
-  bg.addColorStop(0.22, '#d81322');
-  bg.addColorStop(0.55, '#eb1d2d');
-  bg.addColorStop(0.84, '#a60d19');
-  bg.addColorStop(1, '#58060d');
+  bg.addColorStop(0.0, '#5a050b');
+  bg.addColorStop(0.14, '#aa0d16');
+  bg.addColorStop(0.46, '#c8121b');
+  bg.addColorStop(0.76, '#8f0912');
+  bg.addColorStop(1.0, '#440308');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle internal faceted automotive jewel lens optics
-  ctx.strokeStyle = 'rgba(255, 175, 178, 0.24)';
-  ctx.lineWidth = 3;
-  for (let y = 32; y < H - 24; y += 20) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
-    ctx.stroke();
-  }
-
   if (isInnerHalf) {
-    // Inner tailgate lens (u=0 inner nose -> u=1 tailgate seam; v=0 bottom -> v=1 top)
-    // Crisp bright frosted-pink/clear reverse-light insert along the lower-inner portion!
-    const revGrad = ctx.createLinearGradient(W * 0.14, H * 0.44, W * 0.76, H * 0.90);
-    revGrad.addColorStop(0, '#f0d8dc');
-    revGrad.addColorStop(0.45, '#e8b6be');
-    revGrad.addColorStop(0.85, '#d67885');
-    revGrad.addColorStop(1, '#b53140');
+    // INNER TAILGATE HALF (u = 0 inner nose -> u = 1 tailgate seam; y = 0 top -> y = H bottom)
+    // Rich luminous crimson reflector bowl filling the main upper-center chamber (GG CP 642)
+    const upperReflector = ctx.createRadialGradient(
+      W * 0.56,
+      H * 0.42,
+      W * 0.03,
+      W * 0.56,
+      H * 0.42,
+      W * 0.42
+    );
+    upperReflector.addColorStop(0.0, 'rgba(255, 78, 38, 0.92)');
+    upperReflector.addColorStop(0.38, 'rgba(238, 28, 28, 0.78)');
+    upperReflector.addColorStop(0.76, 'rgba(186, 14, 22, 0.30)');
+    upperReflector.addColorStop(1.0, 'rgba(140, 8, 16, 0.0)');
+    ctx.fillStyle = upperReflector;
+    ctx.fillRect(0, 0, W, H * 0.76);
+
+    // Subtle thin dark-ruby horizontal divider line separating upper red lamp from lower reverse strip
+    ctx.fillStyle = 'rgba(42, 3, 7, 0.65)';
+    ctx.fillRect(W * 0.08, H * 0.67, W * 0.88, H * 0.035);
+
+    // Clean horizontal ruby-tinted smoked-crystal reverse strip along bottom ~20% (GG CP 642)
+    const revGrad = ctx.createLinearGradient(0, H * 0.70, 0, H * 0.88);
+    revGrad.addColorStop(0.0, 'rgba(195, 118, 124, 0.58)');
+    revGrad.addColorStop(0.45, 'rgba(225, 162, 168, 0.65)');
+    revGrad.addColorStop(1.0, 'rgba(130, 56, 64, 0.45)');
     ctx.fillStyle = revGrad;
     ctx.beginPath();
-    ctx.moveTo(W * 0.14, H * 0.88);
-    ctx.lineTo(W * 0.20, H * 0.48);
-    ctx.quadraticCurveTo(W * 0.50, H * 0.44, W * 0.78, H * 0.52);
-    ctx.lineTo(W * 0.74, H * 0.88);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glowing upper ruby-red reflector sweep above reverse window
-    const topGlow = ctx.createLinearGradient(0, H * 0.12, W, H * 0.46);
-    topGlow.addColorStop(0, '#e81f30');
-    topGlow.addColorStop(0.6, '#ff3545');
-    topGlow.addColorStop(1, '#cf1120');
-    ctx.fillStyle = topGlow;
-    ctx.beginPath();
-    ctx.moveTo(W * 0.04, H * 0.46);
-    ctx.quadraticCurveTo(W * 0.48, H * 0.18, W * 0.98, H * 0.12);
-    ctx.lineTo(W * 0.98, H * 0.44);
-    ctx.quadraticCurveTo(W * 0.52, H * 0.40, W * 0.04, H * 0.46);
-    ctx.closePath();
+    ctx.roundRect(W * 0.14, H * 0.71, W * 0.74, H * 0.14, 14);
     ctx.fill();
   } else {
-    // Outer quarter-panel wraparound lens (u=0 tailgate seam -> u=1 swept-up forward tip)
-    // Bright jewel-faceted upper/outer ruby-red wing sweep
-    const wingGlow = ctx.createLinearGradient(0, H * 0.14, W * 0.92, H * 0.52);
-    wingGlow.addColorStop(0, '#ff3040');
-    wingGlow.addColorStop(0.45, '#ea1a2a');
-    wingGlow.addColorStop(1, '#b30d1a');
-    ctx.fillStyle = wingGlow;
-    ctx.beginPath();
-    ctx.moveTo(0, H * 0.16);
-    ctx.quadraticCurveTo(W * 0.48, H * 0.18, W * 0.94, H * 0.46);
-    ctx.quadraticCurveTo(W * 0.55, H * 0.62, 0, H * 0.54);
-    ctx.closePath();
-    ctx.fill();
+    // OUTER QUARTER-PANEL WRAPAROUND HALF (u = 0 tailgate seam -> u = 1 swept fender tip)
+    // Smooth dark wine-ruby smoked glass tapering forward along the side fender wrap
+    const wrapShade = ctx.createLinearGradient(W * 0.44, 0, W, 0);
+    wrapShade.addColorStop(0.0, 'rgba(34, 2, 6, 0.0)');
+    wrapShade.addColorStop(0.42, 'rgba(44, 3, 8, 0.52)');
+    wrapShade.addColorStop(1.0, 'rgba(30, 2, 5, 0.84)');
+    ctx.fillStyle = wrapShade;
+    ctx.fillRect(W * 0.44, 0, W * 0.56, H);
 
-    // Subtle glossy translucent-pink turn-signal bar in lower-outer belly
-    const sigGrad = ctx.createLinearGradient(W * 0.06, H * 0.58, W * 0.62, H * 0.84);
-    sigGrad.addColorStop(0, 'rgba(245, 195, 200, 0.45)');
-    sigGrad.addColorStop(0.55, 'rgba(255, 220, 225, 0.58)');
-    sigGrad.addColorStop(1, 'rgba(220, 90, 100, 0.22)');
-    ctx.fillStyle = sigGrad;
+    // Main bright warm glowing crimson reflector bowl in the rear-facing outer chamber (GG CP 642)
+    const mainGlow = ctx.createRadialGradient(
+      W * 0.30,
+      H * 0.40,
+      W * 0.03,
+      W * 0.30,
+      H * 0.40,
+      W * 0.32
+    );
+    mainGlow.addColorStop(0.0, 'rgba(255, 92, 42, 0.94)');
+    mainGlow.addColorStop(0.32, 'rgba(244, 34, 26, 0.82)');
+    mainGlow.addColorStop(0.68, 'rgba(196, 14, 22, 0.34)');
+    mainGlow.addColorStop(1.0, 'rgba(140, 8, 16, 0.0)');
+    ctx.fillStyle = mainGlow;
+    ctx.fillRect(0, 0, W, H * 0.76);
+
+    // Subtle horizontal smoked divider matching the inner tailgate lamp line across the shutline
+    ctx.fillStyle = 'rgba(38, 2, 6, 0.62)';
+    ctx.fillRect(W * 0.02, H * 0.65, W * 0.62, H * 0.035);
+
+    // Clean recessed horizontal ruby-smoked lower indicator/reflector lens strip (GG CP 642)
+    const lowStrip = ctx.createLinearGradient(0, H * 0.68, 0, H * 0.84);
+    lowStrip.addColorStop(0.0, 'rgba(182, 88, 76, 0.52)');
+    lowStrip.addColorStop(0.50, 'rgba(212, 118, 96, 0.58)');
+    lowStrip.addColorStop(1.0, 'rgba(110, 24, 28, 0.45)');
+    ctx.fillStyle = lowStrip;
     ctx.beginPath();
-    ctx.moveTo(W * 0.04, H * 0.82);
-    ctx.quadraticCurveTo(W * 0.34, H * 0.86, W * 0.62, H * 0.68);
-    ctx.quadraticCurveTo(W * 0.34, H * 0.58, W * 0.04, H * 0.60);
-    ctx.closePath();
+    ctx.roundRect(W * 0.06, H * 0.69, W * 0.48, H * 0.13, 14);
     ctx.fill();
   }
 
-  // Crisp dark molded lens perimeter gasket
-  ctx.strokeStyle = '#180305';
-  ctx.lineWidth = 9;
-  ctx.strokeRect(0, 0, W, H);
+  // Smooth dark-ruby polycarbonate housing perimeter bevel
+  const topEdge = ctx.createLinearGradient(0, 0, 0, H * 0.14);
+  topEdge.addColorStop(0, 'rgba(24, 2, 5, 0.82)');
+  topEdge.addColorStop(1, 'rgba(24, 2, 5, 0)');
+  ctx.fillStyle = topEdge;
+  ctx.fillRect(0, 0, W, H * 0.14);
+
+  const botEdge = ctx.createLinearGradient(0, H * 0.85, 0, H);
+  botEdge.addColorStop(0, 'rgba(24, 2, 5, 0)');
+  botEdge.addColorStop(1, 'rgba(24, 2, 5, 0.84)');
+  ctx.fillStyle = botEdge;
+  ctx.fillRect(0, H * 0.85, W, H * 0.15);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -417,16 +445,16 @@ function createAstraTaillightTexture(
 
 /**
  * Finds the exact surface point on `evalStationSurface(side, z, t)` at fixed `z`
- * whose world height equals `yTarget` (via 14-step binary search on `t`).
+ * whose world height equals `yTarget`.
  */
 function findSurfaceAtZY(
   side: 1 | -1,
   z: number,
   yTarget: number
 ): THREE.Vector3 {
-  let lo = 0.20;
+  let lo = 0.0;
   let hi = 1.0;
-  for (let iter = 0; iter < 14; iter++) {
+  for (let iter = 0; iter < 16; iter++) {
     const mid = 0.5 * (lo + hi);
     if (evalStationSurface(1, z, mid).y < yTarget) lo = mid;
     else hi = mid;
@@ -434,9 +462,40 @@ function findSurfaceAtZY(
   return evalStationSurface(side, z, 0.5 * (lo + hi));
 }
 
+// Cached dense rear-tailgate triangle mesh for 100% fold-free exact ray projection onto the curved rear tailgate!
+let cachedTailgateTris: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> | null = null;
+function getTailgateProjectionTris(): Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> {
+  if (cachedTailgateTris) return cachedTailgateTris;
+  const nz = 42;
+  const nt = 42;
+  const grid: THREE.Vector3[][] = [];
+  for (let iz = 0; iz <= nz; iz++) {
+    const z = THREE.MathUtils.lerp(Z_REAR, TAILGATE_LOWER_SEAM_Z + 0.03, iz / nz);
+    const row: THREE.Vector3[] = [];
+    for (let it = 0; it <= nt; it++) {
+      const t = THREE.MathUtils.lerp(0.18, 1.0, it / nt);
+      row.push(evalStationSurface(1, z, t));
+    }
+    grid.push(row);
+  }
+  const tris: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [];
+  for (let iz = 0; iz < nz; iz++) {
+    for (let it = 0; it < nt; it++) {
+      tris.push([grid[iz][it], grid[iz + 1][it], grid[iz + 1][it + 1]]);
+      tris.push([grid[iz][it], grid[iz + 1][it + 1], grid[iz][it + 1]]);
+    }
+  }
+  cachedTailgateTris = tris;
+  return tris;
+}
+
+const _tgRay = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, 1));
+const _tgHit = new THREE.Vector3();
+
 /**
- * Finds the exact surface point on the curved rear tailgate (`z in [Z_REAR, zSeam]`)
- * matching target world horizontal offset `xAbs` and exact world height `yTarget`!
+ * Exact 100% fold-free surface projector onto the curved rear tailgate for any `(xAbsTarget, yTarget)`.
+ * Uses direct +Z ray-triangle intersection against the true tailgate shell so it NEVER jumps or folds
+ * around the rear shoulder crease!
  */
 function findTailgateSurfaceAtXY(
   side: 1 | -1,
@@ -444,88 +503,99 @@ function findTailgateSurfaceAtXY(
   yTarget: number,
   zSeamMax: number
 ): THREE.Vector3 {
-  // 1. Find smallest z where the roof/tailgate spine reaches height yTarget
-  let zLo = Z_REAR;
-  let zHi = zSeamMax;
-  for (let iter = 0; iter < 12; iter++) {
-    const zMid = 0.5 * (zLo + zHi);
-    if (evalYTop(zMid) < yTarget) zLo = zMid;
-    else zHi = zMid;
+  const tris = getTailgateProjectionTris();
+  _tgRay.origin.set(Math.max(0.0005, xAbsTarget), yTarget, -3.5);
+  let bestZ = Infinity;
+  let found = false;
+  for (let i = 0; i < tris.length; i++) {
+    const [a, b, c] = tris[i];
+    if (_tgRay.intersectTriangle(a, b, c, false, _tgHit)) {
+      if (_tgHit.z < bestZ) {
+        bestZ = _tgHit.z;
+        found = true;
+      }
+    }
   }
-  const zMinForY = zHi;
-
-  // 2. Binary search z in [zMinForY, zSeamMax] so horizontal width x equals xAbsTarget
-  let lo = zMinForY;
-  let hi = zSeamMax;
-  for (let iter = 0; iter < 14; iter++) {
-    const zMid = 0.5 * (lo + hi);
-    const pt = findSurfaceAtZY(1, zMid, yTarget);
-    if (pt.x < xAbsTarget) lo = zMid;
-    else hi = zMid;
+  if (found) {
+    return new THREE.Vector3(
+      side * xAbsTarget,
+      yTarget,
+      Math.min(zSeamMax, bestZ)
+    );
   }
-  return findSurfaceAtZY(side, 0.5 * (lo + hi), yTarget);
+  return findSurfaceAtZY(side, zSeamMax, yTarget);
 }
 
 // Shared exact seam heights at TAILGATE_LOWER_SEAM_Z (-2.18) so inner & outer halves align to 0.1mm!
 const TAILLIGHT_SEAM_Y_BOT = 0.714;
-const TAILLIGHT_SEAM_Y_TOP = 0.858;
+const TAILLIGHT_SEAM_Y_TOP = 0.856;
 
 /**
  * Builds the exact sculpted 3D OUTER Opel Astra J Sports Tourer wraparound taillight
- * matching the real rear photo 1:1:
- *  - Meets the inner tailgate half cleanly at `y = 0.714..0.858` on the tailgate seam
- *  - Curves slightly downward into a plump rounded lower corner belly (`y = 0.694`)
- *    while the top rises gently to `y = 0.892` right beneath the rear glass corner
- *  - Sweeps decisively UPWARD & forward along the rear fender into a sharp pointed blade tip!
+ * matching the real rear photo (`GG CP 642`) 1:1 with silky-smooth outward normals and ZERO folds!
  */
 function buildOuterAstraTaillight(
   side: 1 | -1,
   material: THREE.Material
 ): THREE.Mesh {
-  const nu = 24;
-  const nv = 14;
-  const zStart = TAILGATE_LOWER_SEAM_Z + 0.004; // Razor-crisp 4mm shutline split
+  const nu = 28;
+  const nv = 16;
+  const zStart = TAILGATE_LOWER_SEAM_Z + 0.005; // Crisp 5mm shutline split
   const zEnd = -1.84;
 
   const positions = new Float32Array((nu + 1) * (nv + 1) * 3);
   const uvs = new Float32Array((nu + 1) * (nv + 1) * 2);
 
+  const basePts: THREE.Vector3[][] = [];
   for (let iu = 0; iu <= nu; iu++) {
     const u = iu / nu;
-    const z = THREE.MathUtils.lerp(zStart, zEnd, u);
+    const z = THREE.MathUtils.lerp(zStart, zEnd, Math.pow(u, 0.92));
 
-    // Exact outer Astra J Sports Tourer upper & lower silhouette curves in world Y!
-    // Top edge: 0.858 at seam -> soft rounded corner peak 0.892 at u=0.30 -> 0.864 at sharp tip
     const yTop =
       TAILLIGHT_SEAM_Y_TOP +
-      0.036 * Math.sin(Math.pow(u, 0.72) * Math.PI * 0.92) +
-      0.006 * u;
-    // Bottom edge: 0.714 at seam -> gentle dip to 0.692 at corner belly (u=0.22) -> sweeps sharply UP to 0.852!
-    const dip = -0.028 * Math.sin(Math.min(1, u / 0.45) * Math.PI);
-    const sweepUp = 0.138 * Math.pow(u, 2.05);
+      0.030 * Math.sin(Math.pow(u, 0.72) * Math.PI * 0.92) +
+      0.005 * u;
+    const dip = -0.022 * Math.sin(Math.min(1, u / 0.45) * Math.PI);
+    const sweepUp = 0.130 * Math.pow(u, 2.05);
     const yBot = TAILLIGHT_SEAM_Y_BOT + dip + sweepUp;
 
-    const tipPinch = 1 - 0.76 * Math.pow(u, 4.2);
+    const tipPinch = 1 - 0.68 * Math.pow(u, 3.8);
     const yCenter = 0.5 * (yTop + yBot);
-    const yHalf = 0.5 * Math.max(0.010, yTop - yBot) * tipPinch;
+    const yHalf = 0.5 * Math.max(0.016, yTop - yBot) * tipPinch;
 
+    const row: THREE.Vector3[] = [];
     for (let iv = 0; iv <= nv; iv++) {
       const v = iv / nv;
       const y = yCenter + (v * 2 - 1) * yHalf;
+      row.push(findSurfaceAtZY(side, z, y));
+    }
+    basePts.push(row);
+  }
 
-      const p = findSurfaceAtZY(side, z, y);
+  const dU = new THREE.Vector3();
+  const dV = new THREE.Vector3();
+  const norm = new THREE.Vector3();
 
-      const edgeU = Math.sin(Math.min(1, u * 1.04 + 0.12) * Math.PI * 0.90);
+  for (let iu = 0; iu <= nu; iu++) {
+    const u = iu / nu;
+    const iuPrev = Math.max(0, iu - 1);
+    const iuNext = Math.min(nu, iu + 1);
+    for (let iv = 0; iv <= nv; iv++) {
+      const v = iv / nv;
+      const ivPrev = Math.max(0, iv - 1);
+      const ivNext = Math.min(nv, iv + 1);
+
+      dU.subVectors(basePts[iuNext][iv], basePts[iuPrev][iv]);
+      dV.subVectors(basePts[iu][ivNext], basePts[iu][ivPrev]);
+      if (side === 1) norm.crossVectors(dV, dU).normalize();
+      else norm.crossVectors(dU, dV).normalize();
+
+      const edgeU = Math.sin(Math.min(1, u * 0.92 + 0.08) * Math.PI);
       const edgeV = Math.sin(v * Math.PI);
-      const bubble = 0.006 + 0.018 * Math.pow(edgeU * edgeV, 0.68);
+      // Generous 10mm base standoff + smooth 12mm dome so body shell NEVER pokes through!
+      const lensDome = 0.010 + 0.012 * Math.pow(Math.max(0, edgeU * edgeV), 0.65);
 
-      const outDir = new THREE.Vector3(
-        side * THREE.MathUtils.lerp(0.60, 1.0, u),
-        (v - 0.45) * 0.16,
-        -THREE.MathUtils.lerp(0.80, 0.14, u)
-      ).normalize();
-      p.addScaledVector(outDir, bubble);
-
+      const p = basePts[iu][iv].clone().addScaledVector(norm, lensDome);
       const idx = iu * (nv + 1) + iv;
       positions[idx * 3] = p.x;
       positions[idx * 3 + 1] = p.y;
@@ -562,57 +632,93 @@ function buildOuterAstraTaillight(
 }
 
 /**
- * Builds the exact sculpted 3D INNER Opel Astra J Sports Tourer tailgate taillight wing
- * matching the real rear photo 1:1:
- *  - Dead-level crisp horizontal bottom edge (`y = 0.718..0.714`) sitting cleanly ABOVE the license plate!
- *  - Softly rounded inner nose right above the license plate corner (`|x| = 0.275`)
- *  - Top edge sweeps smoothly UPWARD outward (`y = 0.785 -> 0.858`) to meet the outer fender lens!
+ * Builds the exact sculpted 3D INNER Opel Astra J Sports Tourer tailgate taillight trapezoid
+ * matching `GG CP 642` 1:1 — uses exact ray-projected tailgate geometry + smooth Laplacian
+ * depth filtering so the glass surface is 100% silky smooth with ZERO folds or squiggly lines!
  */
 function buildInnerAstraTaillight(
   side: 1 | -1,
   pivotPos: THREE.Vector3,
   material: THREE.Material
 ): THREE.Mesh {
-  const nu = 18;
-  const nv = 14;
+  const nu = 22;
+  const nv = 16;
   const zSeamInner = TAILGATE_LOWER_SEAM_Z - 0.002;
-  const xInnerStart = 0.275; // Aligns cleanly just above the outer edges of the license plate!
 
   const positions = new Float32Array((nu + 1) * (nv + 1) * 3);
   const uvs = new Float32Array((nu + 1) * (nv + 1) * 2);
 
+  // Sample exact fold-free base points on the curved rear tailgate matching GG CP 642's bold trapezoid silhouette
+  const basePts: THREE.Vector3[][] = [];
   for (let iu = 0; iu <= nu; iu++) {
     const u = iu / nu;
+    // Slight soft corner rounding at inner tip (u = 0), clean full height matching outer lamp at seam (u = 1)
+    const yBotBase = THREE.MathUtils.lerp(0.720, TAILLIGHT_SEAM_Y_BOT, u);
+    const yTopBase = THREE.MathUtils.lerp(0.824, TAILLIGHT_SEAM_Y_TOP, Math.pow(u, 0.88));
+    const innerRound = Math.pow(Math.sin(Math.min(1, u / 0.10) * Math.PI * 0.5), 0.45);
+    const yMid = 0.5 * (yBotBase + yTopBase);
+    const halfH = 0.5 * (yTopBase - yBotBase) * (0.78 + 0.22 * innerRound);
+    const yBot = yMid - halfH;
+    const yTop = yMid + halfH;
 
-    // Exact horizontal bottom edge level above license plate, rising upper fin outward to seam!
-    const yBotFull = THREE.MathUtils.lerp(0.718, TAILLIGHT_SEAM_Y_BOT, u);
-    const yTopFull = THREE.MathUtils.lerp(0.785, TAILLIGHT_SEAM_Y_TOP, Math.pow(u, 0.82));
-
-    // Authentic rounded inner nose (sharper lower-inner corner, gracefully curved upper-inner nose!)
-    const noseCurve = Math.pow(Math.sin(Math.min(1, u / 0.22) * Math.PI * 0.5), 0.55);
-    const yBot = yBotFull + (1 - noseCurve) * 0.012;
-    const yTop = yBot + Math.max(0.012, (yTopFull - yBotFull) * (0.28 + 0.72 * noseCurve));
-
+    const row: THREE.Vector3[] = [];
     for (let iv = 0; iv <= nv; iv++) {
       const v = iv / nv;
       const y = THREE.MathUtils.lerp(yBot, yTop, v);
-
-      // Find exact seam width xSeam(y) at this height so inner half meets seam flush at u = 1!
+      // Clean slanted inner edge matching GG CP 642 (slightly narrower at top, wider at bottom)
+      const xInner = THREE.MathUtils.lerp(0.285, 0.325, v);
       const seamPt = findSurfaceAtZY(1, zSeamInner, y);
-      const xTarget = THREE.MathUtils.lerp(xInnerStart, seamPt.x, u);
+      const xTarget = THREE.MathUtils.lerp(xInner, seamPt.x, u);
+      row.push(findTailgateSurfaceAtXY(side, xTarget, y, zSeamInner));
+    }
+    basePts.push(row);
+  }
 
-      const p = findTailgateSurfaceAtXY(side, xTarget, y, zSeamInner);
-      const edgeU = Math.sin(Math.min(1, u * 0.92 + 0.08) * Math.PI * 0.88);
+  // 2 light Laplacian smoothing passes strictly on Z so interior normals are mirror-smooth with zero ripples!
+  for (let pass = 0; pass < 2; pass++) {
+    const zNext: number[][] = basePts.map((row) => row.map((p) => p.z));
+    for (let iu = 1; iu < nu; iu++) {
+      for (let iv = 1; iv < nv; iv++) {
+        zNext[iu][iv] =
+          0.5 * basePts[iu][iv].z +
+          0.125 *
+            (basePts[iu - 1][iv].z +
+              basePts[iu + 1][iv].z +
+              basePts[iu][iv - 1].z +
+              basePts[iu][iv + 1].z);
+      }
+    }
+    for (let iu = 1; iu < nu; iu++) {
+      for (let iv = 1; iv < nv; iv++) {
+        basePts[iu][iv].z = zNext[iu][iv];
+      }
+    }
+  }
+
+  const dU = new THREE.Vector3();
+  const dV = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+
+  for (let iu = 0; iu <= nu; iu++) {
+    const u = iu / nu;
+    const iuPrev = Math.max(0, iu - 1);
+    const iuNext = Math.min(nu, iu + 1);
+    for (let iv = 0; iv <= nv; iv++) {
+      const v = iv / nv;
+      const ivPrev = Math.max(0, iv - 1);
+      const ivNext = Math.min(nv, iv + 1);
+
+      dU.subVectors(basePts[iuNext][iv], basePts[iuPrev][iv]);
+      dV.subVectors(basePts[iu][ivNext], basePts[iu][ivPrev]);
+      if (side === 1) norm.crossVectors(dV, dU).normalize();
+      else norm.crossVectors(dU, dV).normalize();
+
+      const edgeU = Math.sin(Math.min(1, u * 0.90 + 0.08) * Math.PI * 0.92);
       const edgeV = Math.sin(v * Math.PI);
-      const dome = 0.007 + 0.015 * Math.pow(edgeU * edgeV, 0.65);
+      // Generous 10mm base standoff + smooth 11mm dome so coarse tailgate mesh NEVER pokes through!
+      const dome = 0.010 + 0.011 * Math.pow(Math.max(0, edgeU * edgeV), 0.65);
 
-      const outDir = new THREE.Vector3(
-        side * THREE.MathUtils.lerp(0.24, 0.58, u),
-        (v - 0.45) * 0.14,
-        -THREE.MathUtils.lerp(0.96, 0.80, u)
-      ).normalize();
-      p.addScaledVector(outDir, dome).sub(pivotPos);
-
+      const p = basePts[iu][iv].clone().addScaledVector(norm, dome).sub(pivotPos);
       const idx = iu * (nv + 1) + iv;
       positions[idx * 3] = p.x;
       positions[idx * 3 + 1] = p.y;
@@ -644,6 +750,720 @@ function buildInnerAstraTaillight(
   geo.computeVertexNormals();
 
   return new THREE.Mesh(geo, material);
+}
+
+/**
+ * Generates an ultra-crisp 1024×512 crystal optical texture for the Opel Astra J
+ * swept-back headlights matching the real front & 3/4 reference photos 1:1:
+ *  - Smoked gunmetal/obsidian internal bezel housing
+ *  - Bright multi-faceted metallic chrome main reflector floor & inner high-beam bowl
+ *  - Sculpted Bi-Xenon projector shroud with crystal icy-blue optical glass dome
+ *  - Iconic Opel Astra J angular boomerang "Wing" LED DRL along inner & upper eyebrow
+ *  - Swept outer crystalline chrome indicator ribs + crisp dark perimeter gasket
+ */
+function createAstraHeadlightTexture(maxAnisotropy = 8): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  // Note: u = 0 is inner grille nose (left on canvas), u = 1 is swept-back outer fender tip (right on canvas)
+  //       v = 1 is top hood brow (y = 0 on canvas), v = 0 is lower bumper cheek (y = H on canvas)
+
+  // 1. Deep smoked chrome / obsidian inner housing base
+  const baseGrad = ctx.createLinearGradient(0, 0, W, H);
+  baseGrad.addColorStop(0, '#10141c');
+  baseGrad.addColorStop(0.28, '#232a36');
+  baseGrad.addColorStop(0.65, '#191f2a');
+  baseGrad.addColorStop(1, '#0c0f15');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Sculpted bright silver-chrome lower optical reflector bed sweeping across housing
+  const floorGrad = ctx.createLinearGradient(W * 0.04, H * 0.45, W * 0.92, H * 0.88);
+  floorGrad.addColorStop(0, '#c2ccd8');
+  floorGrad.addColorStop(0.35, '#eef3f9');
+  floorGrad.addColorStop(0.70, '#9ba6b5');
+  floorGrad.addColorStop(1, '#4a5566');
+  ctx.fillStyle = floorGrad;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.04, H * 0.84);
+  ctx.quadraticCurveTo(W * 0.36, H * 0.94, W * 0.88, H * 0.72);
+  ctx.lineTo(W * 0.94, H * 0.44);
+  ctx.quadraticCurveTo(W * 0.56, H * 0.62, W * 0.08, H * 0.52);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. Inner parabolic high-beam chrome bowl (u ~ 0.14..0.32)
+  const hbGrad = ctx.createRadialGradient(
+    W * 0.21,
+    H * 0.56,
+    12,
+    W * 0.21,
+    H * 0.56,
+    115
+  );
+  hbGrad.addColorStop(0, '#ffffff');
+  hbGrad.addColorStop(0.26, '#d9e3f0');
+  hbGrad.addColorStop(0.58, '#8a96a8');
+  hbGrad.addColorStop(0.85, '#3b4454');
+  hbGrad.addColorStop(1, '#141923');
+  ctx.fillStyle = hbGrad;
+  ctx.beginPath();
+  ctx.ellipse(W * 0.21, H * 0.56, 118, 96, -0.08, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Inner halogen reflector bulb cap
+  ctx.fillStyle = '#dfe7f2';
+  ctx.beginPath();
+  ctx.arc(W * 0.21, H * 0.56, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#536073';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // 4. Primary Bi-Xenon Projector Chamber with wide brushed-chrome shroud (u ~ 0.44)
+  const shroudGrad = ctx.createLinearGradient(
+    W * 0.34,
+    H * 0.24,
+    W * 0.56,
+    H * 0.78
+  );
+  shroudGrad.addColorStop(0, '#f4f8ff');
+  shroudGrad.addColorStop(0.32, '#b9c5d4');
+  shroudGrad.addColorStop(0.68, '#536072');
+  shroudGrad.addColorStop(1, '#d5dfec');
+  ctx.fillStyle = shroudGrad;
+  ctx.beginPath();
+  ctx.ellipse(W * 0.45, H * 0.51, 134, 112, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dark recessed projector housing collar
+  ctx.fillStyle = '#0a0e16';
+  ctx.beginPath();
+  ctx.ellipse(W * 0.45, H * 0.51, 90, 78, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Chrome inner projector ring
+  ctx.strokeStyle = '#e5eef8';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.ellipse(W * 0.45, H * 0.51, 78, 68, -0.1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Optical glass Bi-Xenon projector sphere with crisp icy-blue xenon lens sheen
+  const lensGrad = ctx.createRadialGradient(
+    W * 0.43,
+    H * 0.46,
+    8,
+    W * 0.45,
+    H * 0.51,
+    66
+  );
+  lensGrad.addColorStop(0, '#e8f5ff');
+  lensGrad.addColorStop(0.28, '#84b4df');
+  lensGrad.addColorStop(0.62, '#21344d');
+  lensGrad.addColorStop(1, '#090e18');
+  ctx.fillStyle = lensGrad;
+  ctx.beginPath();
+  ctx.ellipse(W * 0.45, H * 0.51, 66, 58, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Specular xenon highlight glint
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.beginPath();
+  ctx.ellipse(W * 0.425, H * 0.44, 16, 10, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 5. Outer swept corner crystal ribbed turn-signal / sidemarker chamber (u ~ 0.64..0.96)
+  const cornerGrad = ctx.createLinearGradient(W * 0.62, H * 0.22, W * 0.96, H * 0.66);
+  cornerGrad.addColorStop(0, '#ced8e6');
+  cornerGrad.addColorStop(0.45, '#9aa6b8');
+  cornerGrad.addColorStop(0.85, '#596578');
+  cornerGrad.addColorStop(1, '#2a3240');
+  ctx.fillStyle = cornerGrad;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.61, H * 0.34);
+  ctx.quadraticCurveTo(W * 0.78, H * 0.22, W * 0.96, H * 0.38);
+  ctx.lineTo(W * 0.92, H * 0.64);
+  ctx.quadraticCurveTo(W * 0.75, H * 0.72, W * 0.60, H * 0.64);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp crystalline vertical chrome optic flutes in outer corner
+  ctx.strokeStyle = 'rgba(245, 250, 255, 0.48)';
+  ctx.lineWidth = 4;
+  for (let fx = 0.64; fx <= 0.92; fx += 0.032) {
+    ctx.beginPath();
+    ctx.moveTo(W * fx, H * 0.28);
+    ctx.lineTo(W * (fx - 0.025), H * 0.66);
+    ctx.stroke();
+  }
+
+  // 6. ICONIC OPEL ASTRA J "WING" LED DRL EYEBROW (sharp crisp bright white boomerang!)
+  ctx.save();
+  ctx.shadowColor = 'rgba(220, 238, 255, 0.85)';
+  ctx.shadowBlur = 16;
+  ctx.strokeStyle = '#f4f9ff';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  // Starts at lower-inner grille point, cuts sharply up-inward, then sweeps back across upper brow!
+  ctx.moveTo(W * 0.05, H * 0.72);
+  ctx.lineTo(W * 0.14, H * 0.28);
+  ctx.quadraticCurveTo(W * 0.42, H * 0.15, W * 0.88, H * 0.24);
+  ctx.stroke();
+
+  // Fine lower chrome accent wing lip along outer bottom edge
+  ctx.shadowBlur = 4;
+  ctx.strokeStyle = '#d8e3f0';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.08, H * 0.84);
+  ctx.quadraticCurveTo(W * 0.48, H * 0.86, W * 0.88, H * 0.66);
+  ctx.stroke();
+  ctx.restore();
+
+  // 7. Glossy polycarbonate clear-lens specular streak + dark perimeter gasket
+  const glareGrad = ctx.createLinearGradient(W * 0.15, 0, W * 0.75, H * 0.55);
+  glareGrad.addColorStop(0, 'rgba(255,255,255,0.22)');
+  glareGrad.addColorStop(0.4, 'rgba(255,255,255,0.06)');
+  glareGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glareGrad;
+  ctx.fillRect(0, 0, W, H * 0.55);
+
+  ctx.strokeStyle = '#07090d';
+  ctx.lineWidth = 16;
+  ctx.strokeRect(0, 0, W, H);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Builds the exact sculpted 3D swept-back Opel Astra J Sports Tourer crystal headlight
+ * conforming seamlessly around the front corner from the upper grille back along the fender!
+ */
+function buildAstraHeadlight(
+  side: 1 | -1,
+  material: THREE.Material
+): THREE.Mesh {
+  const nu = 28;
+  const nv = 16;
+  const zInner = 2.255; // Meets the outer upper corner of the wide chrome Opel grille wing cleanly!
+  const zOuter = 1.66;  // Swept-back pointed almond tip above the front wheel arch
+
+  const positions = new Float32Array((nu + 1) * (nv + 1) * 3);
+  const uvs = new Float32Array((nu + 1) * (nv + 1) * 2);
+
+  // Smooth sample grid first so we can compute true outward normals across the curved front corner
+  const basePts: THREE.Vector3[][] = [];
+  for (let iu = 0; iu <= nu; iu++) {
+    const u = iu / nu;
+    // Slight front-clustering so curvature around the nose corner stays razor-smooth
+    const zU = Math.pow(u, 0.88);
+    const z = THREE.MathUtils.lerp(zInner, zOuter, zU);
+
+    // Exact swept-back Opel Astra J almond/cat-eye headlight world Y profile (`05-TSK-4`):
+    //  - Inner corner (u=0): crisp low nose right beside upper grille chrome wing (0.518..0.618)
+    //  - Mid cheek (u=0.35): broad crystal reflector aperture (0.542..0.706)
+    //  - Outer wing (u=1.0): sharply swept upward & tapered to blade tip (0.742..0.758)
+    const yBotRaw =
+      0.518 +
+      0.030 * Math.sin(u * Math.PI * 0.65) +
+      0.215 * Math.pow(u, 1.85);
+    const yTopRaw =
+      0.618 +
+      0.145 * Math.sin(Math.pow(u, 0.72) * Math.PI * 0.58);
+
+    // Crisp almond tapering at both inner grille point (u=0) and swept-back fender tip (u=1)
+    const innerTaper = 1 - 0.30 * Math.pow(1 - u, 4.2);
+    const outerTaper = 1 - 0.86 * Math.pow(u, 3.8);
+    const yCenter = 0.5 * (yTopRaw + yBotRaw);
+    const yHalf =
+      0.5 * Math.max(0.012, yTopRaw - yBotRaw) * innerTaper * outerTaper;
+
+    const row: THREE.Vector3[] = [];
+    for (let iv = 0; iv <= nv; iv++) {
+      const v = iv / nv;
+      const y = yCenter + (v * 2 - 1) * yHalf;
+      row.push(findSurfaceAtZY(side, z, y));
+    }
+    basePts.push(row);
+  }
+
+  const dU = new THREE.Vector3();
+  const dV = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+
+  for (let iu = 0; iu <= nu; iu++) {
+    const u = iu / nu;
+    const iuPrev = Math.max(0, iu - 1);
+    const iuNext = Math.min(nu, iu + 1);
+    for (let iv = 0; iv <= nv; iv++) {
+      const v = iv / nv;
+      const ivPrev = Math.max(0, iv - 1);
+      const ivNext = Math.min(nv, iv + 1);
+
+      dU.subVectors(basePts[iuNext][iv], basePts[iuPrev][iv]);
+      dV.subVectors(basePts[iu][ivNext], basePts[iu][ivPrev]);
+      if (side === 1) norm.crossVectors(dU, dV).normalize();
+      else norm.crossVectors(dV, dU).normalize();
+
+      const edgeU = Math.sin(u * Math.PI);
+      const edgeV = Math.sin(v * Math.PI);
+      const lensDome = 0.006 + 0.015 * Math.pow(edgeU * edgeV, 0.65);
+
+      const p = basePts[iu][iv].clone().addScaledVector(norm, lensDome);
+      const idx = iu * (nv + 1) + iv;
+      positions[idx * 3] = p.x;
+      positions[idx * 3 + 1] = p.y;
+      positions[idx * 3 + 2] = p.z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  const indices: number[] = [];
+  for (let iu = 0; iu < nu; iu++) {
+    for (let iv = 0; iv < nv; iv++) {
+      const v00 = iu * (nv + 1) + iv;
+      const v10 = (iu + 1) * (nv + 1) + iv;
+      const v01 = iu * (nv + 1) + (iv + 1);
+      const v11 = (iu + 1) * (nv + 1) + (iv + 1);
+      if (side === 1) {
+        indices.push(v00, v10, v11, v00, v11, v01);
+      } else {
+        indices.push(v00, v11, v10, v00, v01, v11);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Generates a crisp automotive hexagonal honeycomb grille texture for both
+ * upper and lower Opel Astra J front grille inserts.
+ */
+function createHoneycombGrilleTexture(maxAnisotropy = 8): THREE.CanvasTexture {
+  const W = 512;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#050608';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle dark satin honeycomb mesh cells
+  ctx.strokeStyle = '#252b36';
+  ctx.lineWidth = 3;
+  const rx = 16;
+  const ry = 10;
+  for (let row = -1; row <= Math.ceil(H / (ry * 1.5)) + 1; row++) {
+    const cy = row * ry * 1.5;
+    const xOff = row % 2 === 0 ? 0 : rx;
+    for (let col = -1; col <= Math.ceil(W / (rx * 2)) + 1; col++) {
+      const cx = col * rx * 2 + xOff;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
+        const px = cx + Math.cos(a) * (rx * 0.92);
+        const py = cy + Math.sin(a) * (ry * 0.92);
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  // Crisp subtle gloss-black bezel frame
+  ctx.strokeStyle = '#0b0e14';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(0, 0, W, H);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates an authentic pre-facelift Opel Astra J matte-black horizontal-slatted
+ * lower front bumper intake texture matching `05-TSK-4` 1:1.
+ */
+function createLowerSlattedGrilleTexture(maxAnisotropy = 8): THREE.CanvasTexture {
+  const W = 512;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#050608';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle recessed dark radiator mesh behind the horizontal slats
+  ctx.strokeStyle = '#151920';
+  ctx.lineWidth = 2;
+  for (let x = 0; x <= W; x += 14) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+
+  // Crisp matte-charcoal horizontal intake louvers (4 slats matching `05-TSK-4`)
+  const slatCount = 5;
+  for (let i = 1; i < slatCount; i++) {
+    const sy = (i / slatCount) * H;
+    const slatGrad = ctx.createLinearGradient(0, sy - 11, 0, sy + 11);
+    slatGrad.addColorStop(0, '#090b0f');
+    slatGrad.addColorStop(0.35, '#222731');
+    slatGrad.addColorStop(0.55, '#191d26');
+    slatGrad.addColorStop(1, '#050608');
+    ctx.fillStyle = slatGrad;
+    ctx.fillRect(0, sy - 10, W, 20);
+  }
+
+  // Crisp satin dark perimeter surround bezel
+  ctx.strokeStyle = '#141820';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(0, 0, W, H);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates an authentic pre-facelift Opel Astra J front fog-lamp housing texture (`05-TSK-4`):
+ *  - Sculpted matte-black triangular recessed corner pocket
+ *  - Bright multi-faceted silver-chrome triangular fog reflector lens inside the outer half
+ */
+function createFogLampTexture(maxAnisotropy = 8): THREE.CanvasTexture {
+  const W = 256;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  // Matte-black recessed corner fog bezel housing
+  ctx.fillStyle = '#090b0f';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle horizontal black bezel ribs on inner side (u = 0..0.38)
+  ctx.strokeStyle = '#1c212b';
+  ctx.lineWidth = 6;
+  for (let y = 36; y < H - 30; y += 28) {
+    ctx.beginPath();
+    ctx.moveTo(10, y);
+    ctx.lineTo(W * 0.42, y);
+    ctx.stroke();
+  }
+
+  // Bright triangular/trapezoidal chrome fog-lamp reflector lens (u = 0.24..0.90)
+  const lensGrad = ctx.createLinearGradient(W * 0.24, H * 0.20, W * 0.90, H * 0.84);
+  lensGrad.addColorStop(0, '#a6b3c4');
+  lensGrad.addColorStop(0.32, '#f2f6fc');
+  lensGrad.addColorStop(0.58, '#c8d3e2');
+  lensGrad.addColorStop(0.84, '#6d798b');
+  lensGrad.addColorStop(1, '#262d38');
+  ctx.fillStyle = lensGrad;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.26, H * 0.80);
+  ctx.lineTo(W * 0.34, H * 0.34);
+  ctx.quadraticCurveTo(W * 0.64, H * 0.14, W * 0.90, H * 0.22);
+  ctx.lineTo(W * 0.84, H * 0.78);
+  ctx.quadraticCurveTo(W * 0.56, H * 0.88, W * 0.26, H * 0.80);
+  ctx.closePath();
+  ctx.fill();
+
+  // Central halogen fog bulb reflector dome & crisp glass sheen
+  const bulbGrad = ctx.createRadialGradient(
+    W * 0.58,
+    H * 0.50,
+    6,
+    W * 0.58,
+    H * 0.50,
+    56
+  );
+  bulbGrad.addColorStop(0, '#ffffff');
+  bulbGrad.addColorStop(0.45, '#dfe7f2');
+  bulbGrad.addColorStop(1, 'rgba(130, 145, 165, 0)');
+  ctx.fillStyle = bulbGrad;
+  ctx.beginPath();
+  ctx.arc(W * 0.58, H * 0.50, 56, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Fine dark molded rubber gasket around fog-lamp pocket
+  ctx.strokeStyle = '#06070a';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(0, 0, W, H);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a fine-grained charcoal-black automotive leather texture for all seats.
+ */
+function createBlackLeatherTexture(maxAnisotropy = 8): THREE.CanvasTexture {
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#15181f';
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle organic leather pebble grain
+  for (let y = 0; y < S; y += 4) {
+    for (let x = 0; x < S; x += 4) {
+      const h = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
+      const shade = Math.round(16 + h * 15);
+      ctx.fillStyle = `rgb(${shade}, ${shade + 2}, ${shade + 5})`;
+      ctx.fillRect(x, y, 3, 3);
+    }
+  }
+
+  // Subtle tailored leather panel seam lines
+  ctx.strokeStyle = 'rgba(8, 10, 14, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, S * 0.5);
+  ctx.lineTo(S, S * 0.5);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.anisotropy = Math.max(1, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a matte woven charcoal-grey automotive fabric ("stof") texture for
+ * door inner cards, side trim, headliner, console structure, and cargo walls.
+ */
+function createInteriorFabricTexture(maxAnisotropy = 8): THREE.CanvasTexture {
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#242832';
+  ctx.fillRect(0, 0, S, S);
+
+  // Fine cross-hatched woven automotive cloth pattern
+  for (let y = 0; y < S; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0, y, S, 2);
+  }
+  for (let x = 0; x < S; x += 4) {
+    ctx.fillStyle = x % 8 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.10)';
+    ctx.fillRect(x, 0, 2, S);
+  }
+
+  // Soft textile fiber micro-variation
+  for (let y = 0; y < S; y += 6) {
+    for (let x = 0; x < S; x += 6) {
+      const h = ((Math.sin(x * 39.346 + y * 11.135) * 24634.6345) % 1 + 1) % 1;
+      ctx.fillStyle =
+        h > 0.5 ? 'rgba(210, 218, 232, 0.035)' : 'rgba(8, 10, 14, 0.06)';
+      ctx.fillRect(x, y, 3, 3);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  tex.anisotropy = Math.max(1, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Builds a continuous, 100% surface-conformed curved matte-charcoal lower rear bumper
+ * diffuser/valance skirt wrapping seamlessly from the left rear wheel arch around the entire
+ * rear bumper to the right rear wheel arch and tucking underneath into the underbody pan!
+ * Replaces boxy slabs with the authentic Opel Astra J Sports Tourer rear bumper bottom (`GG JR 607`).
+ */
+function buildRearBumperValance(material: THREE.Material): THREE.Mesh {
+  const nu = 56; // Continuous wrap left wheel-arch -> rear center -> right wheel-arch
+  const nv = 10; // Curved vertical valance + under-tuck into underbody floor
+  const zSideStart = WHEEL_REAR_Z - WHEEL_ARCH_SPAN - 0.015; // Just behind rear wheel arch (-1.703)
+
+  const positions = new Float32Array((nu + 1) * (nv + 1) * 3);
+
+  for (let iu = 0; iu <= nu; iu++) {
+    const s = (iu / nu) * 2 - 1; // -1 (right) -> 0 (rear center) -> +1 (left)
+    const side: 1 | -1 = s >= 0 ? 1 : -1;
+    const absS = Math.abs(s);
+    // Concentrate stations smoothly around rear corners for silky shading
+    const z = THREE.MathUtils.lerp(Z_REAR, zSideStart, Math.pow(absS, 1.55));
+    // Lower charcoal valance rises slightly higher across the center diffuser (~t = 0.16) and tapers smoothly to rocker (~t = 0.07) near the rear wheel arch
+    const tTop = THREE.MathUtils.lerp(0.165, 0.075, Math.pow(absS, 1.4));
+
+    for (let iv = 0; iv <= nv; iv++) {
+      const v = iv / nv; // 0 = under-tuck lip inside underbody -> 0.35 = bottom edge -> 1.0 = upper diffuser seam
+      let p: THREE.Vector3;
+      if (v >= 0.30) {
+        const vv = (v - 0.30) / 0.70;
+        const t = THREE.MathUtils.lerp(0.0, tTop, vv);
+        p = evalStationSurface(side, z, t);
+        // Sit 4mm proud of painted body shell so matte-charcoal diffuser reads crisply with zero Z-fighting
+        const outDir = new THREE.Vector3(
+          p.x * 0.9,
+          -0.08,
+          z < -1.90 ? -0.95 : -0.15
+        ).normalize();
+        p.addScaledVector(outDir, 0.0045);
+      } else {
+        // Smooth curved underside belly tucking horizontally inward to join the underbody pan cleanly!
+        const tuckU = 1 - v / 0.30; // 0 at bottom lip -> 1 deep under bumper
+        const edgeP = evalStationSurface(side, z, 0.0);
+        p = new THREE.Vector3(
+          edgeP.x * THREE.MathUtils.lerp(1.0, 0.64, tuckU),
+          THREE.MathUtils.lerp(edgeP.y - 0.004, 0.174, tuckU),
+          THREE.MathUtils.lerp(edgeP.z, Math.min(zSideStart, edgeP.z + 0.18), tuckU)
+        );
+      }
+
+      const idx = iu * (nv + 1) + iv;
+      positions[idx * 3] = p.x;
+      positions[idx * 3 + 1] = p.y;
+      positions[idx * 3 + 2] = p.z;
+    }
+  }
+
+  const indices: number[] = [];
+  for (let iu = 0; iu < nu; iu++) {
+    for (let iv = 0; iv < nv; iv++) {
+      const v00 = iu * (nv + 1) + iv;
+      const v10 = (iu + 1) * (nv + 1) + iv;
+      const v01 = iu * (nv + 1) + (iv + 1);
+      const v11 = (iu + 1) * (nv + 1) + (iv + 1);
+      indices.push(v00, v01, v11, v00, v11, v10);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * Builds a 100% WATERTIGHT conformal 3D wheelhouse drum + sealed inner bulkhead wall
+ * extruded directly inward from the exact fender arch contour down to the rocker sill!
+ * Makes it mathematically impossible to see through any gap around or behind any tire!
+ */
+function buildConformalWheelWell(
+  side: 1 | -1,
+  wz: number,
+  material: THREE.Material
+): THREE.Group {
+  const group = new THREE.Group();
+  const steps = 44;
+  // Tucked cleanly outside the fabric cabin & cargo interior walls (|x| = 0.648, still 4.1cm clear of tire sidewall at 0.689!)
+  const xInner = side * 0.648;
+  const yFloor = 0.174;
+
+  const outerPts: THREE.Vector3[] = [];
+  const innerPts: THREE.Vector3[] = [];
+
+  for (let k = 0; k <= steps; k++) {
+    const theta = (k / steps) * Math.PI;
+    const lz = wz - Math.cos(theta) * (WHEEL_ARCH_SPAN - 0.001);
+    const tf = evalWheelArchFloorT(lz);
+    const p = evalStationSurface(side, lz, tf);
+    // Tuck 3mm inward from outer painted fender lip so zero Z-fighting ever happens
+    const outP = new THREE.Vector3(p.x - side * 0.003, Math.max(yFloor, p.y), p.z);
+    const inP = new THREE.Vector3(xInner, Math.max(yFloor, p.y), p.z);
+    outerPts.push(outP);
+    innerPts.push(inP);
+  }
+
+  // 1. Continuous curved arch liner skin connecting outer fender lip to inner bulkhead (full height down to rocker!)
+  const barrelPos = new Float32Array((steps + 1) * 2 * 3);
+  const barrelIdx: number[] = [];
+  for (let k = 0; k <= steps; k++) {
+    const o = outerPts[k];
+    const n = innerPts[k];
+    barrelPos[k * 6] = o.x;
+    barrelPos[k * 6 + 1] = o.y;
+    barrelPos[k * 6 + 2] = o.z;
+    barrelPos[k * 6 + 3] = n.x;
+    barrelPos[k * 6 + 4] = n.y;
+    barrelPos[k * 6 + 5] = n.z;
+    if (k < steps) {
+      const a0 = k * 2;
+      const b0 = k * 2 + 1;
+      const a1 = (k + 1) * 2;
+      const b1 = (k + 1) * 2 + 1;
+      barrelIdx.push(a0, a1, b1, a0, b1, b0);
+    }
+  }
+  const barrelGeo = new THREE.BufferGeometry();
+  barrelGeo.setAttribute('position', new THREE.BufferAttribute(barrelPos, 3));
+  barrelGeo.setIndex(barrelIdx);
+  barrelGeo.computeVertexNormals();
+  group.add(new THREE.Mesh(barrelGeo, material));
+
+  // 2. Sealed inner wheelhouse bulkhead polygon (closes 100% of the opening down to yFloor!)
+  const wallVerts: number[] = [];
+  const center = new THREE.Vector3(xInner, yFloor, wz);
+  for (let k = 0; k < steps; k++) {
+    const p0 = innerPts[k];
+    const p1 = innerPts[k + 1];
+    wallVerts.push(
+      center.x, center.y, center.z,
+      p0.x, p0.y, p0.z,
+      p1.x, p1.y, p1.z
+    );
+  }
+  const wallGeo = new THREE.BufferGeometry();
+  wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallVerts, 3));
+  wallGeo.computeVertexNormals();
+  group.add(new THREE.Mesh(wallGeo, material));
+
+  return group;
 }
 
 function addRunningGlowLoop(
@@ -989,6 +1809,7 @@ function buildCarvedSideDoor(
   }
   const innerGeo = new THREE.BufferGeometry();
   innerGeo.setAttribute('position', new THREE.BufferAttribute(inPositions, 3));
+  innerGeo.setAttribute('uv', new THREE.BufferAttribute(auraUvs, 2));
   innerGeo.setIndex(inIdx);
   innerGeo.computeVertexNormals();
   pivot.add(new THREE.Mesh(innerGeo, materials.interior));
@@ -996,42 +1817,31 @@ function buildCarvedSideDoor(
     buildDoorJambEdges(outerPts, innerPts, nz, jBeltMax, side, materials.paint)
   );
 
-  // Interior door armrest pad, brushed-silver blade & speaker grille
+  // Interior door armrest pad & brushed-silver door trim blade tucked cleanly inside the door card
+  // (speaker ring removed so ZERO silver half-circle ever pokes through the outside of any door!)
   const doorLen = zMax - zMin;
   const midAnchor = evalStationSurface(side, 0.5 * (zMin + zMax), 0.30).sub(
     pivot.position
   );
   const armrest = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.028, doorLen * 0.52, 6, 12),
+    new THREE.CapsuleGeometry(0.024, doorLen * 0.48, 6, 12),
     materials.seatAccent
   );
   armrest.rotation.x = Math.PI / 2;
-  armrest.position.set(midAnchor.x - side * 0.052, midAnchor.y - 0.02, midAnchor.z);
+  armrest.position.set(midAnchor.x - side * 0.064, midAnchor.y - 0.02, midAnchor.z);
   pivot.add(armrest);
 
   const silverDoorBlade = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.009, doorLen * 0.6, 4, 8),
+    new THREE.CapsuleGeometry(0.007, doorLen * 0.52, 4, 8),
     materials.brushedSilver
   );
   silverDoorBlade.rotation.x = Math.PI / 2;
   silverDoorBlade.position.set(
-    midAnchor.x - side * 0.046,
-    midAnchor.y + 0.085,
+    midAnchor.x - side * 0.058,
+    midAnchor.y + 0.075,
     midAnchor.z
   );
   pivot.add(silverDoorBlade);
-
-  const speakerRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.068, 0.006, 8, 24),
-    materials.brushedSilver
-  );
-  speakerRing.rotation.y = Math.PI / 2;
-  speakerRing.position.set(
-    midAnchor.x - side * 0.046,
-    midAnchor.y - 0.14,
-    midAnchor.z + doorLen * 0.22
-  );
-  pivot.add(speakerRing);
 
   // Exterior gloss-black door handle with chrome top trim
   const handleAnchor = evalStationSurface(side, zMin + 0.17, 0.42).sub(
@@ -1421,60 +2231,131 @@ function buildCarvedTailgate(
   innerGeo.computeVertexNormals();
   pivot.add(new THREE.Mesh(innerGeo, materials.interior));
 
-  // AUTHENTIC 3D CHROME OPEL BLITZ EMBLEM seated flush on the curved tailgate center!
-  const rearBadgeWorld = evalStationSurface(1, -2.302, 1.0);
-  const rearBadgeLocal = rearBadgeWorld.clone().sub(pivot.position);
-  const rearBlitz = buildOpelBlitzEmblem(0.052, materials.chrome, materials.trim);
-  rearBlitz.rotation.y = Math.PI;
-  rearBlitz.rotation.x = -0.36; // Tilt smoothly to match tailgate rake
-  rearBlitz.position.set(0, rearBadgeLocal.y + 0.008, rearBadgeLocal.z - 0.016);
+  // AUTHENTIC 3D CHROME OPEL BLITZ EMBLEM seated 100% PROUD ON TOP of the curved tailgate!
+  // Uses exact outward tailgate surface normal basis so the emblem sits completely on top with ZERO clipping!
+  const rearBadgeYWorld = 0.772;
+  const pBadgeCenter = findTailgateSurfaceAtXY(
+    1,
+    0,
+    rearBadgeYWorld,
+    TAILGATE_LOWER_SEAM_Z
+  );
+  const pBadgeTop = findTailgateSurfaceAtXY(
+    1,
+    0,
+    rearBadgeYWorld + 0.055,
+    TAILGATE_LOWER_SEAM_Z
+  );
+  const pBadgeBot = findTailgateSurfaceAtXY(
+    1,
+    0,
+    rearBadgeYWorld - 0.055,
+    TAILGATE_LOWER_SEAM_Z
+  );
+  const badgeUpTan = new THREE.Vector3().subVectors(pBadgeTop, pBadgeBot).normalize();
+  // Exact outward normal (pointing rearward -Z and slightly upward +Y, perpendicular to tailgate slope)
+  const badgeNormal = new THREE.Vector3(0, badgeUpTan.z, -badgeUpTan.y).normalize();
+  const badgeXAxis = new THREE.Vector3(-1, 0, 0);
+  const badgeYAxis = new THREE.Vector3().crossVectors(badgeNormal, badgeXAxis).normalize();
+  const badgeBasis = new THREE.Matrix4().makeBasis(badgeXAxis, badgeYAxis, badgeNormal);
+
+  const rearBlitz = buildOpelBlitzEmblem(
+    0.052,
+    materials.chrome,
+    materials.trim,
+    0.024 // Solid recessed plinth extending cleanly INTO the tailgate behind the proud chrome ring!
+  );
+  rearBlitz.quaternion.setFromRotationMatrix(badgeBasis);
+  const rearBadgeMountWorld = pBadgeCenter
+    .clone()
+    .addScaledVector(badgeNormal, 0.011);
+  rearBlitz.position.copy(rearBadgeMountWorld).sub(pivot.position);
   pivot.add(rearBlitz);
 
-  // Rear wiper blade resting horizontally on the LEFT side right below rear window!
-  const wiperWorld = evalStationSurface(1, -2.248, 1.0);
-  const wiperLocal = wiperWorld.clone().sub(pivot.position);
-  const wiper = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.0075, 0.27, 4, 8),
+  // Single realistic rear wiper centered cleanly at the bottom edge of the rear window!
+  const wiperYWorld = 0.875;
+  const wiperCenterW = findTailgateSurfaceAtXY(
+    1,
+    0,
+    wiperYWorld,
+    TAILGATE_LOWER_SEAM_Z
+  );
+  const wiperPts: THREE.Vector3[] = [];
+  for (let k = -6; k <= 6; k++) {
+    const u = k / 6;
+    const s: 1 | -1 = u >= 0 ? 1 : -1;
+    const p = findTailgateSurfaceAtXY(s, Math.abs(u) * 0.185, wiperYWorld, TAILGATE_LOWER_SEAM_Z);
+    p.z -= 0.015;
+    p.y += 0.005;
+    wiperPts.push(p.sub(pivot.position));
+  }
+  const wiperBlade = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wiperPts), 20, 0.0075, 8, false),
     materials.trim
   );
-  wiper.rotation.z = Math.PI / 2 - 0.04;
-  wiper.position.set(0.18, wiperLocal.y + 0.005, wiperLocal.z - 0.022);
-  pivot.add(wiper);
+  pivot.add(wiperBlade);
 
-  // ZERO-CLIPPING CURVED REAR DUTCH NL LICENSE PLATE ("MAXIMUS") right below Opel Blitz!
-  // Sample exact max rearward surface Z across the plate zone so ZERO polygon can ever clip it!
-  const plateTopWorld = evalStationSurface(1, -2.332, 1.0);
-  const plateMidWorld = evalStationSurface(1, Z_REAR, 0.85);
-  const plateBotWorld = evalStationSurface(1, Z_REAR, 0.56);
-  const rearPlateZWorld = Math.min(plateTopWorld.z, plateMidWorld.z, plateBotWorld.z) - 0.020;
-  const rearPlateYWorld = 0.628;
+  const wiperPivotCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.016, 0.022, 16),
+    materials.trim
+  );
+  wiperPivotCap.rotation.x = Math.PI / 2 - 0.35;
+  const capLocal = wiperCenterW.clone().sub(pivot.position);
+  wiperPivotCap.position.set(0, capLocal.y + 0.004, capLocal.z - 0.013);
+  pivot.add(wiperPivotCap);
+
+  // STRAIGHT, FLUSH-BOLTED REAR DUTCH NL LICENSE PLATE ("MAXIMUS")
+  // Seated cleanly in the recessed tailgate pocket above the rear bumper shelf (y = 0.585), dead-straight vertical!
+  const rearPlateYWorld = 0.585;
+  const pPlateCenter = findTailgateSurfaceAtXY(
+    1,
+    0,
+    rearPlateYWorld,
+    TAILGATE_LOWER_SEAM_Z
+  );
+  const pPlateTop = findTailgateSurfaceAtXY(
+    1,
+    0,
+    rearPlateYWorld + 0.052,
+    TAILGATE_LOWER_SEAM_Z
+  );
+  const pPlateBot = findTailgateSurfaceAtXY(
+    1,
+    0,
+    rearPlateYWorld - 0.052,
+    TAILGATE_LOWER_SEAM_Z
+  );
+  const pPlateEdge = findTailgateSurfaceAtXY(
+    1,
+    0.255,
+    rearPlateYWorld,
+    TAILGATE_LOWER_SEAM_Z
+  );
+
+  const rearCurveDepth = THREE.MathUtils.clamp(
+    pPlateEdge.z - pPlateCenter.z,
+    0.008,
+    0.030
+  );
+  const rearMountZWorld =
+    Math.min(pPlateCenter.z, pPlateTop.z, pPlateBot.z) - 0.005;
 
   const rearPlateUnit = buildCurvedPlateUnit(
     0.506,
-    0.106,
-    0.028,
+    0.104,
+    rearCurveDepth,
     materials.trim,
-    materials.plateFace
+    materials.plateFace,
+    0.068 // Deep solid molded plinth extending firmly INTO the tailgate so ZERO gap ever appears!
   );
   rearPlateUnit.rotation.y = Math.PI;
-  rearPlateUnit.rotation.x = -0.14; // Hugs tailgate slope cleanly top-to-bottom
+  rearPlateUnit.rotation.x = 0; // Straight vertical mounting matching real Astra J Sports Tourer!
   rearPlateUnit.position.set(
     0,
     rearPlateYWorld - pivot.position.y,
-    rearPlateZWorld - pivot.position.z
+    rearMountZWorld - pivot.position.z
   );
   pivot.add(rearPlateUnit);
-
-  // Slim dark gas struts inside tailgate frame
-  for (const s of [1, -1]) {
-    const strut = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.009, 0.009, 0.42, 10),
-      materials.trim
-    );
-    strut.position.set(s * 0.45, -0.28, 0.05);
-    strut.rotation.x = 0.34;
-    pivot.add(strut);
-  }
 
   // Exact curved perimeter running RED glow tracing the tailgate seam cleanly!
   const glowPts: THREE.Vector3[] = [];
@@ -1583,47 +2464,104 @@ function buildDetailedAstraInterior(
   cargoFill.position.set(0, 1.05, -1.35);
   cabin.add(cargoFill);
 
-  // 1. SEALED FULL-LENGTH CABIN FLOOR, FRONT FIREWALL & KICK PANELS (zero front gaps!)
+  // 1. SEALED FULL-WIDTH CABIN FLOOR, DOOR SILLS, FRONT FIREWALL & SURFACE-CONFORMED PILLARS
+  // Every element is mathematically tucked >= 5cm strictly INSIDE evalStationSurface (ZERO chassis protrusion!)
   const cabinFloor = new THREE.Mesh(
-    new THREE.BoxGeometry(1.48, 0.04, 2.22),
+    new THREE.BoxGeometry(1.42, 0.04, 1.94),
     mats.carpet
   );
-  cabinFloor.position.set(0, 0.23, -0.04); // Extends cleanly from z = -1.15 all the way to firewall z = 1.07!
+  cabinFloor.position.set(0, 0.22, -0.02);
   cabin.add(cabinFloor);
 
-  // Solid front firewall bulkhead sealing engine bay & front wheel wells completely
-  const firewall = new THREE.Mesh(
-    new THREE.BoxGeometry(1.56, 0.64, 0.06),
-    mats.dashDark
-  );
-  firewall.position.set(0, 0.54, 1.03);
-  cabin.add(firewall);
-
-  // Front side footwell kick panels closing left & right corners under the dash
-  for (const side of [1, -1]) {
-    const kickPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.56, 0.44),
+  // Helper to build a surface-conformed interior pillar tucked strictly 5.5cm inside outer shell
+  const addConformalInteriorPillar = (
+    side: 1 | -1,
+    zBot: number,
+    yBot: number,
+    zTop: number,
+    yTop: number,
+    widthZ: number
+  ) => {
+    const pBot = findSurfaceAtZY(side, zBot, yBot);
+    const pTop = findSurfaceAtZY(side, zTop, yTop);
+    const a = new THREE.Vector3(
+      side * Math.max(0.20, Math.abs(pBot.x) - 0.065),
+      yBot,
+      zBot
+    );
+    const b = new THREE.Vector3(
+      side * Math.max(0.20, Math.abs(pTop.x) - 0.065),
+      Math.min(yTop, evalYTop(zTop) - 0.075),
+      zTop
+    );
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    if (len < 0.05) return;
+    const pillar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.045, len, widthZ),
       mats.dashDark
     );
-    kickPanel.position.set(side * 0.74, 0.51, 0.84);
+    pillar.position.copy(a).addScaledVector(dir, 0.5);
+    pillar.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      dir.clone().normalize()
+    );
+    cabin.add(pillar);
+  };
+
+  for (const side of [1, -1] as const) {
+    // Interior lower door-sill rocker rail tucked strictly inside rocker shell (|x| <= 0.735)
+    const sillTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.07, 0.09, 1.88),
+      mats.dashDark
+    );
+    sillTrim.position.set(side * 0.70, 0.255, -0.02);
+    cabin.add(sillTrim);
+
+    // Front footwell side kick wall sealing front wheelhouses 100% from cabin view
+    const kickPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.52, 0.42),
+      mats.dashDark
+    );
+    kickPanel.position.set(side * 0.63, 0.48, 0.78);
     cabin.add(kickPanel);
+
+    // Exact surface-conformed B-pillar, C-pillar, and D-pillar tucked strictly inside roof & glass!
+    addConformalInteriorPillar(side, -0.04, 0.27, -0.04, 1.24, 0.095);
+    addConformalInteriorPillar(side, -0.94, 0.28, -0.92, 1.24, 0.105);
+    addConformalInteriorPillar(side, -1.90, 0.78, -1.82, 1.21, 0.11);
   }
 
-  // 2. SURFACE-CONFORMED FULL-WIDTH UPPER DASHBOARD DECK & COWL (connects seamlessly to windshield!)
+  // Solid full-width front firewall bulkhead strictly below windshield cowl
+  const firewall = new THREE.Mesh(
+    new THREE.BoxGeometry(1.32, 0.52, 0.08),
+    mats.dashDark
+  );
+  firewall.position.set(0, 0.47, 0.96);
+  cabin.add(firewall);
+
+  // Solid rear seat heelboard wall closing underneath the rear bench (ZERO seeing under seats to rear wheels!)
+  const rearHeelWall = new THREE.Mesh(
+    new THREE.BoxGeometry(1.40, 0.30, 0.08),
+    mats.carpet
+  );
+  rearHeelWall.position.set(0, 0.36, -0.96);
+  cabin.add(rearHeelWall);
+
+  // 2. SURFACE-CONFORMED UPPER DASHBOARD DECK (tucked cleanly 5cm below windshield glass — ZERO clipping!)
   const dashNu = 24;
   const dashNz = 10;
   const dashPos = new Float32Array((dashNu + 1) * (dashNz + 1) * 3);
   for (let iz = 0; iz <= dashNz; iz++) {
     const vz = iz / dashNz;
-    const z = THREE.MathUtils.lerp(0.55, 1.05, vz);
-    const halfW = evalHalfWidth(z) * 0.84;
-    const yBase = THREE.MathUtils.lerp(0.815, 0.842, vz);
+    const z = THREE.MathUtils.lerp(0.56, 0.96, vz);
+    const halfW = evalHalfWidth(z) * 0.74;
+    const yBase = THREE.MathUtils.lerp(0.775, 0.802, vz);
     for (let iu = 0; iu <= dashNu; iu++) {
       const u = (iu / dashNu) * 2 - 1;
       const x = u * halfW;
-      // Gentle wraparound curve matching Astra J upper dash + subtle forward cowl arch
-      const zCurve = z - 0.055 * (1 - vz) * (1 - u * u);
-      const yCurve = yBase - 0.025 * u * u + 0.012 * Math.sin(vz * Math.PI);
+      const zCurve = z - 0.048 * (1 - vz) * (1 - u * u);
+      const yCurve = yBase - 0.022 * u * u + 0.008 * Math.sin(vz * Math.PI);
       const idx = iz * (dashNu + 1) + iu;
       dashPos[idx * 3] = x;
       dashPos[idx * 3 + 1] = yCurve;
@@ -1647,62 +2585,37 @@ function buildDetailedAstraInterior(
   const dashDeck = new THREE.Mesh(dashDeckGeo, mats.dashDark);
   cabin.add(dashDeck);
 
-  // Full-width sculpted lower dashboard fascia connecting cleanly side-to-side into the A-pillars!
+  // Full-width sculpted lower dashboard fascia tucked cleanly between doors
   const dashFascia = new THREE.Mesh(
-    new THREE.BoxGeometry(1.52, 0.28, 0.34),
+    new THREE.BoxGeometry(1.32, 0.24, 0.30),
     mats.dashDark
   );
-  dashFascia.position.set(0, 0.67, 0.76);
+  dashFascia.position.set(0, 0.64, 0.74);
   cabin.add(dashFascia);
 
   // Smooth rounded leading-edge dashboard bolster lip
   const dashLip = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.085, 1.34, 10, 18),
+    new THREE.CapsuleGeometry(0.064, 1.16, 10, 18),
     mats.dashDark
   );
   dashLip.rotation.z = Math.PI / 2;
-  dashLip.position.set(0, 0.74, 0.60);
+  dashLip.position.set(0, 0.73, 0.59);
   cabin.add(dashLip);
 
-  // Subtle brushed-silver horizontal Opel dash accent bar spanning full dash width
-  const dashSilverBar = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.01, 1.32, 4, 10),
-    mats.brushedSilver
-  );
-  dashSilverBar.rotation.z = Math.PI / 2;
-  dashSilverBar.position.set(0, 0.72, 0.545);
-  cabin.add(dashSilverBar);
-
-  // Sculpted inner A-pillar trim posts connecting dashboard smoothly up to roof headliner!
-  for (const side of [1, -1] as const) {
-    const aBot = evalStationSurface(side, 0.96, 0.79);
-    const aMid = evalStationSurface(side, 0.60, 0.80);
-    const aTop = evalStationSurface(side, 0.25, 0.82);
-    const aPts = [aBot, aMid, aTop].map(
-      (p) => new THREE.Vector3(p.x * 0.94, p.y - 0.025, p.z)
-    );
-    cabin.add(
-      new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(aPts), 16, 0.028, 8, false),
-        mats.headliner
-      )
-    );
-  }
-
-  // Contoured dark headliner ceiling tucked 2.5cm inside the rounded roof!
+  // Contoured dark headliner ceiling tucked strictly BEHIND the front windshield (z <= 0.22, ZERO stray bars!)
   const hlNu = 16;
   const hlNz = 14;
   const hlPos = new Float32Array((hlNu + 1) * (hlNz + 1) * 3);
   for (let iz = 0; iz <= hlNz; iz++) {
-    const z = THREE.MathUtils.lerp(-1.90, 0.24, iz / hlNz);
+    const z = THREE.MathUtils.lerp(-1.90, 0.21, iz / hlNz);
     for (let iu = 0; iu <= hlNu; iu++) {
       const sParam = (iu / hlNu) * 2 - 1;
       const side: 1 | -1 = sParam >= 0 ? 1 : -1;
-      const t = THREE.MathUtils.lerp(1.0, 0.81, Math.abs(sParam));
+      const t = THREE.MathUtils.lerp(1.0, 0.84, Math.abs(sParam));
       const p = evalStationSurface(side, z, t);
       const idx = iz * (hlNu + 1) + iu;
       hlPos[idx * 3] = p.x * 0.94;
-      hlPos[idx * 3 + 1] = p.y - 0.026;
+      hlPos[idx * 3 + 1] = p.y - 0.028;
       hlPos[idx * 3 + 2] = p.z;
     }
   }
@@ -1724,11 +2637,11 @@ function buildDetailedAstraInterior(
 
   // Center Transmission Tunnel & Front Armrest Console
   const centerTunnel = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.11, 1.58, 8, 16),
+    new THREE.CapsuleGeometry(0.11, 1.56, 8, 16),
     mats.dashDark
   );
   centerTunnel.rotation.x = Math.PI / 2;
-  centerTunnel.position.set(0, 0.34, 0.06);
+  centerTunnel.position.set(0, 0.33, 0.04);
   cabin.add(centerTunnel);
 
   const centerArmrest = new THREE.Mesh(
@@ -1737,24 +2650,24 @@ function buildDetailedAstraInterior(
   );
   centerArmrest.rotation.x = Math.PI / 2;
   centerArmrest.scale.set(1.25, 0.65, 1.0);
-  centerArmrest.position.set(0, 0.55, -0.04);
+  centerArmrest.position.set(0, 0.54, -0.04);
   cabin.add(centerArmrest);
 
-  // Iconic Astra J twin hooded gauge tubes (driver side x = +0.34)
-  for (const gx of [0.275, 0.405]) {
+  // Iconic Astra J twin hooded gauge binnacles seated naturally on top of the driver dash
+  for (const gx of [0.28, 0.39]) {
     const hoodTube = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.052, 0.056, 0.11, 20, 1, true),
+      new THREE.CylinderGeometry(0.042, 0.046, 0.095, 20, 1, true),
       mats.dashDark
     );
     hoodTube.rotation.x = Math.PI / 2;
-    hoodTube.position.set(gx, 0.835, 0.60);
+    hoodTube.position.set(gx, 0.805, 0.61);
     cabin.add(hoodTube);
 
     const dialRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.046, 0.0055, 8, 24),
+      new THREE.TorusGeometry(0.038, 0.0045, 8, 24),
       mats.chrome
     );
-    dialRing.position.set(gx, 0.835, 0.55);
+    dialRing.position.set(gx, 0.805, 0.565);
     cabin.add(dialRing);
   }
 
@@ -1917,8 +2830,8 @@ function buildDetailedAstraInterior(
 
     for (const rx of [-0.055, 0.055]) {
       const rod = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.007, 0.007, 0.10, 8),
-        mats.chrome
+        new THREE.CylinderGeometry(0.006, 0.006, 0.08, 8),
+        mats.dashDark
       );
       rod.position.set(rx, 0.53, 0);
       backGroup.add(rod);
@@ -1971,36 +2884,109 @@ function buildDetailedAstraInterior(
     cabin.add(hr);
   }
 
-  // 6. Full Sports Tourer Estate Cargo Bay
-  const cargoFloor = new THREE.Mesh(
-    new THREE.BoxGeometry(1.18, 0.04, 1.06),
-    mats.carpet
-  );
-  cargoFloor.position.set(0, 0.48, -1.53);
-  cabin.add(cargoFloor);
+  // 6. SURFACE-CONFORMED FULLY ENCLOSED ESTATE CARGO BAY (ZERO wheel visibility, ZERO chassis protrusion!)
+  // Tapered carpeted trunk load floor following exact body inner width from z = -0.95 to -2.02
+  const cfSegs = 16;
+  const cfVerts: number[] = [];
+  const cfIdx: number[] = [];
+  for (let i = 0; i <= cfSegs; i++) {
+    const z = THREE.MathUtils.lerp(-0.95, -2.02, i / cfSegs);
+    const hw = Math.min(0.61, findSurfaceAtZY(1, z, 0.48).x - 0.09);
+    cfVerts.push(-hw, 0.495, z, hw, 0.495, z);
+    if (i < cfSegs) {
+      const a = i * 2;
+      cfIdx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
+  }
+  const cargoFloorGeo = new THREE.BufferGeometry();
+  cargoFloorGeo.setAttribute('position', new THREE.Float32BufferAttribute(cfVerts, 3));
+  cargoFloorGeo.setIndex(cfIdx);
+  cargoFloorGeo.computeVertexNormals();
+  const cargoFloorMat = mats.carpet.clone();
+  cargoFloorMat.side = THREE.DoubleSide;
+  cabin.add(new THREE.Mesh(cargoFloorGeo, cargoFloorMat));
 
+  // Sealed rear trunk inner loading sill wall tucked strictly INSIDE bumper & ABOVE rocker departure curve!
+  // At z = -2.01: evalYRocker = 0.182, x@0.26 = 0.75 -> box spans y = [0.25, 0.50], |x| <= 0.56 (ZERO poke!)
+  const cargoRearWall = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 0.25, 0.06),
+    mats.dashDark
+  );
+  cargoRearWall.position.set(0, 0.375, -2.01);
+  cabin.add(cargoRearWall);
+
+  // Retractable parcel-shelf cassette bar seated neatly between the fabric trunk side walls
   const tonneauBar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.036, 1.16, 14),
+    new THREE.CylinderGeometry(0.030, 0.030, 1.16, 14),
     mats.dashDark
   );
   tonneauBar.rotation.z = Math.PI / 2;
-  tonneauBar.position.set(0, 0.83, -1.08);
+  tonneauBar.position.set(0, 0.75, -1.12);
   cabin.add(tonneauBar);
 
   const sillScuffPlate = new THREE.Mesh(
-    new THREE.BoxGeometry(1.02, 0.016, 0.075),
+    new THREE.BoxGeometry(1.02, 0.016, 0.07),
     mats.brushedSilver
   );
-  sillScuffPlate.position.set(0, 0.505, -2.01);
+  sillScuffPlate.position.set(0, 0.506, -1.98);
   cabin.add(sillScuffPlate);
 
-  for (const side of [1, -1]) {
-    const sideTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.34, 0.98),
-      mats.dashDark
+  // Surface-conformed fabric cargo side walls + upper window-sill ledges tucked strictly 6cm INSIDE outer body!
+  const sideWallMat = mats.dashDark.clone();
+  sideWallMat.side = THREE.DoubleSide;
+
+  for (const side of [1, -1] as const) {
+    // Continuous contoured cargo side wall + angled upper trim ledge from z = -0.94 to -2.01
+    const swNZ = 16;
+    const swPos: number[] = [];
+    const swIdx: number[] = [];
+    for (let i = 0; i <= swNZ; i++) {
+      const z = THREE.MathUtils.lerp(-0.94, -2.01, i / swNZ);
+      const xBot = Math.min(0.605, findSurfaceAtZY(1, z, 0.48).x - 0.09);
+      const xMid = Math.min(0.615, findSurfaceAtZY(1, z, 0.72).x - 0.085);
+      const xTopIn = Math.min(0.60, findSurfaceAtZY(1, z, 0.85).x - 0.10);
+      const xTopOut = Math.max(xTopIn + 0.02, findSurfaceAtZY(1, z, 0.87).x - 0.055);
+      // 4 profile points per z station: cargo floor -> mid wall -> top corner -> outer sill ledge tucked strictly inside glass
+      swPos.push(
+        side * xBot, 0.47, z,
+        side * xMid, 0.72, z,
+        side * xTopIn, 0.85, z,
+        side * xTopOut, 0.87, z
+      );
+      if (i < swNZ) {
+        for (let k = 0; k < 3; k++) {
+          const a = i * 4 + k;
+          const b = a + 1;
+          const c = (i + 1) * 4 + k;
+          const d = c + 1;
+          if (side === 1) swIdx.push(a, b, d, a, d, c);
+          else swIdx.push(a, d, b, a, c, d);
+        }
+      }
+    }
+    const swGeo = new THREE.BufferGeometry();
+    swGeo.setAttribute('position', new THREE.Float32BufferAttribute(swPos, 3));
+    swGeo.setIndex(swIdx);
+    swGeo.computeVertexNormals();
+    cabin.add(new THREE.Mesh(swGeo, sideWallMat));
+
+    // Molded rounded fabric wheel-arch hump inside the estate trunk (curves cleanly upward over rear wheel well!)
+    const archCasing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 0.12, 24, 1, false, 0, Math.PI),
+      mats.carpet
     );
-    sideTrim.position.set(side * 0.61, 0.64, -1.50);
-    cabin.add(sideTrim);
+    archCasing.rotation.z = Math.PI / 2;
+    archCasing.position.set(side * 0.54, 0.48, WHEEL_REAR_Z);
+    cabin.add(archCasing);
+
+    // Rear seat side bolster filler closing the gap between rear bench backrest and C-pillar
+    const rearBolsterFiller = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.48, 0.18),
+      mats.leatherDark
+    );
+    rearBolsterFiller.rotation.x = -0.22;
+    rearBolsterFiller.position.set(side * 0.61, 0.65, -0.94);
+    cabin.add(rearBolsterFiller);
   }
 }
 
@@ -2019,7 +3005,7 @@ function buildSilverMultiSpokeWheel(
 ): THREE.Group {
   const wheel = new THREE.Group();
   const radius = WHEEL_RADIUS;
-  const width = 0.228;
+  const width = 0.238;
   const sign = isLeftSide ? 1 : -1;
 
   const tirePts = [
@@ -2105,6 +3091,19 @@ function buildSilverMultiSpokeWheel(
   disc.position.x = sign * (width * 0.14);
   wheel.add(disc);
 
+  // Solid dark brake backing plate & inner wheel-bearing knuckle hub (zero hollow see-through barrel!)
+  const backingGeo = new THREE.CylinderGeometry(0.195, 0.195, 0.014, 32);
+  backingGeo.rotateZ(Math.PI / 2);
+  const backingPlate = new THREE.Mesh(backingGeo, materials.darkAlloy);
+  backingPlate.position.x = sign * (width * 0.03);
+  wheel.add(backingPlate);
+
+  const knuckleGeo = new THREE.CylinderGeometry(0.072, 0.078, 0.16, 20);
+  knuckleGeo.rotateZ(Math.PI / 2);
+  const knuckle = new THREE.Mesh(knuckleGeo, materials.darkAlloy);
+  knuckle.position.x = -sign * 0.065;
+  wheel.add(knuckle);
+
   const caliper = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.028, 0.062, 6, 12),
     materials.caliper
@@ -2115,18 +3114,37 @@ function buildSilverMultiSpokeWheel(
   return wheel;
 }
 
+/**
+ * Builds a single flush, wheel-well-notched full-rocker-width underbody chassis pan
+ * that joins cleanly into the bottom of both rocker sills AND notches inward cleanly
+ * around all 4 wheel wells (ZERO floating detached underside slab!).
+ */
 function buildTaperedUnderbodyFloor(material: THREE.Material): THREE.Mesh {
   const shape = new THREE.Shape();
-  const samples = 32;
+  const samples = 64;
+  const evalFloorHalfW = (z: number): number => {
+    const rockerInner = evalHalfWidth(z) * 0.68;
+    let notchFactor = 0;
+    for (const wz of [WHEEL_FRONT_Z, WHEEL_REAR_Z]) {
+      const dz = Math.abs(z - wz);
+      const span = WHEEL_ARCH_SPAN + 0.04;
+      if (dz < span) {
+        const k = THREE.MathUtils.smoothstep(span - dz, 0, 0.09);
+        notchFactor = Math.max(notchFactor, k);
+      }
+    }
+    return THREE.MathUtils.lerp(rockerInner, Math.min(rockerInner, 0.565), notchFactor);
+  };
+
   for (let i = 0; i <= samples; i++) {
-    const z = THREE.MathUtils.lerp(-2.1, 2.1, i / samples);
-    const w = evalHalfWidth(z) * 0.64;
+    const z = THREE.MathUtils.lerp(-2.27, 2.15, i / samples);
+    const w = evalFloorHalfW(z);
     if (i === 0) shape.moveTo(w, z);
     else shape.lineTo(w, z);
   }
   for (let i = samples; i >= 0; i--) {
-    const z = THREE.MathUtils.lerp(-2.1, 2.1, i / samples);
-    const w = -evalHalfWidth(z) * 0.64;
+    const z = THREE.MathUtils.lerp(-2.27, 2.15, i / samples);
+    const w = -evalFloorHalfW(z);
     shape.lineTo(w, z);
   }
   shape.closePath();
@@ -2134,7 +3152,7 @@ function buildTaperedUnderbodyFloor(material: THREE.Material): THREE.Mesh {
   const geo = new THREE.ShapeGeometry(shape);
   geo.rotateX(Math.PI / 2);
   const mesh = new THREE.Mesh(geo, material);
-  mesh.position.y = 0.19;
+  mesh.position.y = 0.175;
   return mesh;
 }
 
@@ -2172,16 +3190,23 @@ function buildSurfaceAccentTube(
  */
 export function buildAstraStation(
   maxAnisotropy = 8,
-  initialPlateText = 'MAXIMUS'
+  initialPlateText = 'MAXIMUS',
+  initialCarColor = '#0d1016'
 ): AstraStationRig {
   const root = new THREE.Group();
   const turntable = new THREE.Group();
   root.add(turntable);
 
-  const bodyTex = createAstraBodyTexturePack(maxAnisotropy);
-  const rearTex = createRearTailgateTextures(maxAnisotropy);
+  let bodyTex = createAstraBodyTexturePack(maxAnisotropy, initialCarColor);
+  let rearTex = createRearTailgateTextures(maxAnisotropy, initialCarColor);
   const outerTaillightTex = createAstraTaillightTexture(false, maxAnisotropy);
   const innerTaillightTex = createAstraTaillightTexture(true, maxAnisotropy);
+  const headlightTex = createAstraHeadlightTexture(maxAnisotropy);
+  const grilleTex = createHoneycombGrilleTexture(maxAnisotropy);
+  const lowerGrilleTex = createLowerSlattedGrilleTexture(maxAnisotropy);
+  const fogLampTex = createFogLampTexture(maxAnisotropy);
+  const blackLeatherTex = createBlackLeatherTexture(maxAnisotropy);
+  const interiorFabricTex = createInteriorFabricTexture(maxAnisotropy);
 
   const bodySurfaceMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
@@ -2244,25 +3269,75 @@ export function buildAstraStation(
   const outerTaillightMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: outerTaillightTex,
-    roughness: 0.08,
-    metalness: 0.25,
+    emissive: new THREE.Color(0x4c0408),
+    emissiveMap: outerTaillightTex,
+    emissiveIntensity: 0.6,
+    roughness: 0.04,
+    metalness: 0.14,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.8,
+    clearcoatRoughness: 0.025,
+    envMapIntensity: 2.1,
   });
 
   const innerTaillightMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: innerTaillightTex,
-    roughness: 0.08,
-    metalness: 0.25,
+    emissive: new THREE.Color(0x4c0408),
+    emissiveMap: innerTaillightTex,
+    emissiveIntensity: 0.6,
+    roughness: 0.04,
+    metalness: 0.14,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.8,
+    clearcoatRoughness: 0.025,
+    envMapIntensity: 2.1,
+  });
+
+  const headlightMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: headlightTex,
+    roughness: 0.05,
+    metalness: 0.35,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    envMapIntensity: 2.2,
+  });
+
+  const grilleMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: grilleTex,
+    roughness: 0.56,
+    metalness: 0.24,
+    side: THREE.DoubleSide,
+  });
+
+  const lowerGrilleMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: lowerGrilleTex,
+    roughness: 0.66,
+    metalness: 0.16,
+    side: THREE.DoubleSide,
+  });
+
+  const fogLampMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: fogLampTex,
+    roughness: 0.08,
+    metalness: 0.34,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    envMapIntensity: 2.0,
+    side: THREE.DoubleSide,
+  });
+
+  const rearDiffuserMat = new THREE.MeshStandardMaterial({
+    color: 0x161920,
+    metalness: 0.08,
+    roughness: 0.84,
+    side: THREE.DoubleSide,
   });
 
   const metallicBlackPaint = new THREE.MeshPhysicalMaterial({
-    color: 0x0d1016,
+    color: new THREE.Color(initialCarColor),
     metalness: 0.48,
     roughness: 0.16,
     clearcoat: 1.0,
@@ -2307,36 +3382,49 @@ export function buildAstraStation(
     side: THREE.DoubleSide,
   });
 
+  // Matte woven charcoal automotive fabric ("stof") for interior trim, door cards, console & cargo walls
   const cabinDashMat = new THREE.MeshStandardMaterial({
-    color: 0x1c2029,
-    metalness: 0.08,
-    roughness: 0.8,
+    color: 0xd0d5df,
+    map: interiorFabricTex,
+    metalness: 0.02,
+    roughness: 0.93,
     side: THREE.DoubleSide,
   });
 
   const headlinerMat = new THREE.MeshStandardMaterial({
-    color: 0x262b36,
-    metalness: 0.03,
-    roughness: 0.92,
+    color: 0xe2e6ef,
+    map: interiorFabricTex,
+    metalness: 0.02,
+    roughness: 0.95,
     side: THREE.DoubleSide,
   });
 
-  const seatLeatherMat = new THREE.MeshStandardMaterial({
-    color: 0x242934,
-    metalness: 0.1,
-    roughness: 0.62,
+  // Rich satin-black automotive leather ("zwart leer") for ALL front & rear seats & bolsters
+  const seatLeatherMat = new THREE.MeshPhysicalMaterial({
+    color: 0xb8bec9,
+    map: blackLeatherTex,
+    metalness: 0.06,
+    roughness: 0.36,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.44,
+    envMapIntensity: 0.95,
   });
 
-  const seatInsertMat = new THREE.MeshStandardMaterial({
-    color: 0x333a47,
+  const seatInsertMat = new THREE.MeshPhysicalMaterial({
+    color: 0xc8ced8,
+    map: blackLeatherTex,
     metalness: 0.05,
-    roughness: 0.86,
+    roughness: 0.44,
+    clearcoat: 0.20,
+    clearcoatRoughness: 0.52,
+    envMapIntensity: 0.85,
   });
 
   const carpetMat = new THREE.MeshStandardMaterial({
-    color: 0x14171f,
-    metalness: 0.02,
-    roughness: 0.95,
+    color: 0x9aa0ab,
+    map: interiorFabricTex,
+    metalness: 0.01,
+    roughness: 0.97,
   });
 
   const infoScreenMat = new THREE.MeshPhysicalMaterial({
@@ -2396,6 +3484,11 @@ export function buildAstraStation(
     rearTailgateGlassMat,
     outerTaillightMat,
     innerTaillightMat,
+    headlightMat,
+    grilleMat,
+    lowerGrilleMat,
+    fogLampMat,
+    rearDiffuserMat,
     metallicBlackPaint,
     polishedChromeMat,
     brushedSilverMat,
@@ -2484,8 +3577,8 @@ export function buildAstraStation(
   addT(DOOR_T_MIN, TAILGATE_LOWER_T_MIN, 16);
   addT(TAILGATE_LOWER_T_MIN, T_ARCH_BLEND, 16);
   addT(T_ARCH_BLEND, HOOD_T_MIN, 6);
-  addT(HOOD_T_MIN, TAILGATE_UPPER_T_MIN, 10);
-  addT(TAILGATE_UPPER_T_MIN, DOOR_T_MAX, 2);
+  addT(HOOD_T_MIN, TAILGATE_UPPER_T_MIN, 2);
+  addT(TAILGATE_UPPER_T_MIN, DOOR_T_MAX, 10);
   addT(DOOR_T_MAX, 1.0, 14);
   const tValues = Array.from(tSet).sort((a, b) => a - b);
 
@@ -2494,17 +3587,19 @@ export function buildAstraStation(
   );
 
   // =========================================================================
-  // 2. VERTICALLY SLIM 3D OUTER OPEL ASTRA J WRAPAROUND TAILLIGHTS
+  // 2. VERTICALLY SLIM 3D TAILLIGHTS & SCULPTED CRYSTAL ASTRA J HEADLIGHTS
   // =========================================================================
   turntable.add(buildOuterAstraTaillight(1, outerTaillightMat));
   turntable.add(buildOuterAstraTaillight(-1, outerTaillightMat));
+  turntable.add(buildAstraHeadlight(1, headlightMat));
+  turntable.add(buildAstraHeadlight(-1, headlightMat));
 
   // =========================================================================
-  // 3. EXACT CONFORMAL 3D FENDER ARCH LIPS & SEALED WHEELHOUSE DRUMS
+  // 3. EXACT CONFORMAL 3D FENDER ARCH LIPS, WATERTIGHT WHEEL WELLS & AXLES
   // =========================================================================
   for (const side of [1, -1] as const) {
     for (const wz of [WHEEL_FRONT_Z, WHEEL_REAR_Z]) {
-      // Sample lip directly along the EXACT conformal arch boundary evalStationSurface(side, z, evalWheelArchFloorT(z))!
+      // Sample lip directly along the EXACT tight concentric circular arch boundary
       const lipPts: THREE.Vector3[] = [];
       for (let k = 0; k <= 36; k++) {
         const theta = (k / 36) * Math.PI;
@@ -2516,108 +3611,265 @@ export function buildAstraStation(
       }
       const lipCurve = new THREE.CatmullRomCurve3(lipPts);
       const lipMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(lipCurve, 48, 0.014, 12, false),
+        new THREE.TubeGeometry(lipCurve, 48, 0.013, 12, false),
         metallicBlackPaint
       );
       lipMesh.castShadow = true;
       turntable.add(lipMesh);
 
-      const linerGeo = new THREE.CylinderGeometry(
-        WHEEL_ARCH_R + 0.004,
-        WHEEL_ARCH_R + 0.004,
-        0.34,
-        44,
-        1,
-        true,
-        0,
-        Math.PI
-      );
-      linerGeo.rotateZ(Math.PI / 2);
-      linerGeo.rotateX(-Math.PI / 2);
-      const liner = new THREE.Mesh(linerGeo, wheelhouseMat);
-      liner.position.set(side * 0.72, WHEEL_RADIUS, wz);
-      turntable.add(liner);
+      // 100% WATERTIGHT conformal 3D wheel well barrel + sealed inner bulkhead (ZERO see-through gaps!)
+      turntable.add(buildConformalWheelWell(side, wz, wheelhouseMat));
 
-      const backDiscGeo = new THREE.CircleGeometry(WHEEL_ARCH_R + 0.004, 36);
-      backDiscGeo.rotateY(side === 1 ? Math.PI / 2 : -Math.PI / 2);
-      const backDisc = new THREE.Mesh(backDiscGeo, wheelhouseMat);
-      backDisc.position.set(side * 0.56, WHEEL_RADIUS, wz);
-      turntable.add(backDisc);
+      // Vertical MacPherson suspension coilover strut tucked strictly inside outer wheelhouse cavity (|x| >= 0.67)
+      const strutPts = [
+        new THREE.Vector3(side * 0.71, WHEEL_RADIUS + 0.02, wz),
+        new THREE.Vector3(side * 0.67, WHEEL_RADIUS + 0.28, wz),
+      ];
+      turntable.add(
+        new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(strutPts), 8, 0.022, 10, false),
+          engineDarkMetalMat
+        )
+      );
+
+      // Lower suspension A-arm wishbone connecting wheel knuckle cleanly into central chassis subframe
+      for (const armZOff of [-0.11, 0.11]) {
+        const armPts = [
+          new THREE.Vector3(side * 0.72, WHEEL_RADIUS - 0.055, wz),
+          new THREE.Vector3(side * 0.44, 0.215, wz + armZOff),
+        ];
+        turntable.add(
+          new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(armPts), 6, 0.016, 8, false),
+            engineDarkMetalMat
+          )
+        );
+      }
     }
+  }
+
+  // Full-width connected solid steel front & rear axle shafts plugging straight into all 4 wheel hubs!
+  for (const wz of [WHEEL_FRONT_Z, WHEEL_REAR_Z]) {
+    const axleGeo = new THREE.CylinderGeometry(0.032, 0.032, 1.54, 16);
+    axleGeo.rotateZ(Math.PI / 2);
+    const axle = new THREE.Mesh(axleGeo, engineDarkMetalMat);
+    axle.position.set(0, WHEEL_RADIUS, wz);
+    turntable.add(axle);
+
+    const subframe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.76, 0.09, 0.22),
+      stealthMatteTrim
+    );
+    subframe.position.set(0, 0.245, wz);
+    turntable.add(subframe);
   }
 
   turntable.add(buildTaperedUnderbodyFloor(wheelhouseMat));
 
+  // Continuous, smooth curved matte-charcoal lower rear bumper valance/diffuser wrapping
+  // seamlessly from left rear wheel arch to right rear wheel arch and tucking underneath! (`GG JR 607`)
+  turntable.add(buildRearBumperValance(rearDiffuserMat));
+
   // =========================================================================
-  // 4. SURFACE-CONFORMED SMILING FRONT CHROME FASCIA & REAR CHROME ACCENTS
+  // 4. AUTHENTIC OPEL ASTRA J PRE-FACELIFT FRONT FASCIA (`05-TSK-4`) &
+  //    SPORTS TOURER REAR BUMPER (`GG JR 607`)
   // =========================================================================
-  const evalFrontPoint = (u: number, t: number, zOff = 0.008): THREE.Vector3 => {
-    const side: 1 | -1 = u >= 0 ? 1 : -1;
-    const z = THREE.MathUtils.lerp(Z_FRONT, 2.02, Math.pow(Math.abs(u), 1.65));
-    const p = evalStationSurface(side, z, t);
-    p.z += zOff;
-    return p;
+  // Exact world (x, y) projector onto the rounded front bumper & upper grille nose!
+  const findFrontSurfaceAtXY = (
+    side: 1 | -1,
+    xAbsTarget: number,
+    yTarget: number
+  ): THREE.Vector3 => {
+    const zMinFront = 1.82;
+    let zLo = zMinFront;
+    let zHi = Z_FRONT;
+    for (let iter = 0; iter < 12; iter++) {
+      const zMid = 0.5 * (zLo + zHi);
+      if (evalYTop(zMid) >= yTarget) zLo = zMid;
+      else zHi = zMid;
+    }
+    const zMaxForY = zLo;
+
+    const sampleYAtZ = (z: number): THREE.Vector3 => {
+      let lo = 0.0;
+      let hi = 1.0;
+      for (let iter = 0; iter < 13; iter++) {
+        const mid = 0.5 * (lo + hi);
+        if (evalStationSurface(1, z, mid).y < yTarget) lo = mid;
+        else hi = mid;
+      }
+      return evalStationSurface(side, z, 0.5 * (lo + hi));
+    };
+
+    let lo = zMinFront;
+    let hi = zMaxForY;
+    for (let iter = 0; iter < 13; iter++) {
+      const zMid = 0.5 * (lo + hi);
+      // Compare positive |x| so BOTH left (side = +1) and right (side = -1) halves converge identically!
+      if (Math.abs(sampleYAtZ(zMid).x) > xAbsTarget) lo = zMid;
+      else hi = zMid;
+    }
+    return sampleYAtZ(0.5 * (lo + hi));
   };
 
-  // 4A. Smiling Upper Chrome Opel Grille Wing Bar & Authentic 3D Opel Blitz Emblem
-  const wingPts: THREE.Vector3[] = [];
-  for (let k = -10; k <= 10; k++) {
-    const u = k / 10;
-    const t = 0.49 + u * u * 0.04;
-    wingPts.push(evalFrontPoint(u * 0.62, t, 0.012));
-  }
+  // Exact world (x, y) projector onto the rounded rear bumper fascia!
+  const findRearBumperAtXY = (
+    side: 1 | -1,
+    xAbsTarget: number,
+    yTarget: number
+  ): THREE.Vector3 => {
+    const zMaxRear = -1.82;
+    let lo = Z_REAR;
+    let hi = zMaxRear;
+    for (let iter = 0; iter < 14; iter++) {
+      const zMid = 0.5 * (lo + hi);
+      if (findSurfaceAtZY(1, zMid, yTarget).x < xAbsTarget) lo = zMid;
+      else hi = zMid;
+    }
+    return findSurfaceAtZY(side, 0.5 * (lo + hi), yTarget);
+  };
+
+  // Helper to build exact symmetric full-width trapezoidal 3D surface-conformed front inserts!
+  const buildFrontTrapezoidInsert = (
+    xBotMax: number,
+    xTopMax: number,
+    yBotFn: (absU: number) => number,
+    yTopFn: (absU: number) => number,
+    zOff: number,
+    material: THREE.Material
+  ): THREE.Mesh => {
+    const nu = 30;
+    const nv = 10;
+    const pos = new Float32Array((nu + 1) * (nv + 1) * 3);
+    const uvArr = new Float32Array((nu + 1) * (nv + 1) * 2);
+    for (let iu = 0; iu <= nu; iu++) {
+      const u = (iu / nu) * 2 - 1; // -1 (right) -> +1 (left), 100% symmetric!
+      const side: 1 | -1 = u >= 0 ? 1 : -1;
+      const absU = Math.abs(u);
+      const yB = yBotFn(absU);
+      const yT = yTopFn(absU);
+      for (let iv = 0; iv <= nv; iv++) {
+        const v = iv / nv;
+        const y = THREE.MathUtils.lerp(yB, yT, v);
+        const xMaxAtV = THREE.MathUtils.lerp(xBotMax, xTopMax, v);
+        const xAbs = absU * xMaxAtV;
+        const p = findFrontSurfaceAtXY(side, xAbs, y);
+        const outDir = new THREE.Vector3(p.x * 0.55, 0.04, 1.0).normalize();
+        p.addScaledVector(outDir, zOff);
+        const idx = iu * (nv + 1) + iv;
+        pos[idx * 3] = p.x;
+        pos[idx * 3 + 1] = p.y;
+        pos[idx * 3 + 2] = p.z;
+        uvArr[idx * 2] = (u + 1) * 0.5;
+        uvArr[idx * 2 + 1] = v;
+      }
+    }
+    const idxArr: number[] = [];
+    for (let iu = 0; iu < nu; iu++) {
+      for (let iv = 0; iv < nv; iv++) {
+        const v00 = iu * (nv + 1) + iv;
+        const v10 = (iu + 1) * (nv + 1) + iv;
+        const v01 = iu * (nv + 1) + (iv + 1);
+        const v11 = (iu + 1) * (nv + 1) + (iv + 1);
+        idxArr.push(v00, v10, v11, v00, v11, v01);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    geo.setIndex(idxArr);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, material);
+  };
+
+  // 4A. PRE-FACELIFT OPEL ASTRA J UPPER HONEYCOMB GRILLE + BROAD CHROME TOP WING BAR (`05-TSK-4`)
+  // Inverted-trapezoid black honeycomb upper grille
   turntable.add(
-    new THREE.Mesh(
-      new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3(wingPts),
-        36,
-        0.013,
-        12,
-        false
-      ),
-      polishedChromeMat
+    buildFrontTrapezoidInsert(
+      0.305,
+      0.405,
+      (au) => 0.498 + au * au * 0.022,
+      (au) => 0.620 + au * au * 0.008,
+      0.006,
+      grilleMat
     )
   );
 
-  const upperGrilleLipPts: THREE.Vector3[] = [];
+  // Broad, solid 3D sculpted chrome upper wing bar spanning the TOP of the upper grille (`05-TSK-4`)!
+  const buildUpperChromeWingBar = (): THREE.Mesh => {
+    const nu = 32;
+    const nv = 8;
+    const pos = new Float32Array((nu + 1) * (nv + 1) * 3);
+    for (let iu = 0; iu <= nu; iu++) {
+      const u = (iu / nu) * 2 - 1;
+      const side: 1 | -1 = u >= 0 ? 1 : -1;
+      const au = Math.abs(u);
+      // Slight elegant Opel V-sweep: broad solid bar at top, gently dipping at center for the Opel Blitz
+      const yTop = 0.620 + au * au * 0.008;
+      const yBot = 0.568 + au * au * 0.022;
+      for (let iv = 0; iv <= nv; iv++) {
+        const v = iv / nv;
+        const y = THREE.MathUtils.lerp(yBot, yTop, v);
+        const xMax = THREE.MathUtils.lerp(0.382, 0.412, v);
+        const xAbs = au * xMax;
+        const p = findFrontSurfaceAtXY(side, xAbs, y);
+        // Sculpted crowned bevel profile so the chrome wing catches studio highlights authentically
+        const crown = Math.sin(v * Math.PI) * 0.006;
+        const outDir = new THREE.Vector3(p.x * 0.55, 0.08, 1.0).normalize();
+        p.addScaledVector(outDir, 0.011 + crown);
+        const idx = iu * (nv + 1) + iv;
+        pos[idx * 3] = p.x;
+        pos[idx * 3 + 1] = p.y;
+        pos[idx * 3 + 2] = p.z;
+      }
+    }
+    const idxArr: number[] = [];
+    for (let iu = 0; iu < nu; iu++) {
+      for (let iv = 0; iv < nv; iv++) {
+        const v00 = iu * (nv + 1) + iv;
+        const v10 = (iu + 1) * (nv + 1) + iv;
+        const v01 = iu * (nv + 1) + (iv + 1);
+        const v11 = (iu + 1) * (nv + 1) + (iv + 1);
+        idxArr.push(v00, v10, v11, v00, v11, v01);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(idxArr);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, polishedChromeMat);
+  };
+  turntable.add(buildUpperChromeWingBar());
+
+  // Sleek thin chrome bottom & angled-side U-frame enclosing the upper honeycomb grille (`05-TSK-4`)
+  const upperGrilleFramePts: THREE.Vector3[] = [];
+  const pushUpperFramePt = (side: 1 | -1, xAbs: number, y: number) => {
+    const p = findFrontSurfaceAtXY(side, xAbs, y);
+    const outDir = new THREE.Vector3(p.x * 0.55, 0.04, 1.0).normalize();
+    p.addScaledVector(outDir, 0.012);
+    upperGrilleFramePts.push(p);
+  };
+  // Right angled cheek down from chrome wing tip -> bottom smile -> left angled cheek up to chrome wing tip
+  for (let k = 0; k <= 5; k++) {
+    const f = k / 5;
+    pushUpperFramePt(-1, THREE.MathUtils.lerp(0.405, 0.305, f), THREE.MathUtils.lerp(0.618, 0.520, f));
+  }
   for (let k = -8; k <= 8; k++) {
     const u = k / 8;
-    const t = 0.39 + u * u * 0.08;
-    upperGrilleLipPts.push(evalFrontPoint(u * 0.55, t, 0.01));
+    const s: 1 | -1 = u >= 0 ? 1 : -1;
+    const au = Math.abs(u);
+    pushUpperFramePt(s, au * 0.305, 0.498 + au * au * 0.022);
+  }
+  for (let k = 1; k <= 5; k++) {
+    const f = k / 5;
+    pushUpperFramePt(1, THREE.MathUtils.lerp(0.305, 0.405, f), THREE.MathUtils.lerp(0.520, 0.618, f));
   }
   turntable.add(
     new THREE.Mesh(
       new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3(upperGrilleLipPts),
-        28,
+        new THREE.CatmullRomCurve3(upperGrilleFramePts),
+        48,
         0.0065,
-        8,
-        false
-      ),
-      polishedChromeMat
-    )
-  );
-
-  // AUTHENTIC 3D CHROME OPEL BLITZ EMBLEM flush on the front grille wing!
-  const frontBadgePt = evalFrontPoint(0, 0.48, 0.02);
-  const frontBlitz = buildOpelBlitzEmblem(0.052, polishedChromeMat, stealthMatteTrim);
-  frontBlitz.position.copy(frontBadgePt);
-  frontBlitz.rotation.x = -0.14; // Tilted slightly upward to match front nose slope
-  turntable.add(frontBlitz);
-
-  // 4B. Wide Smiling Lower Front Grille Chrome U-Surround
-  const lowerLipPts: THREE.Vector3[] = [];
-  for (let k = -12; k <= 12; k++) {
-    const u = k / 12;
-    const t = 0.07 + Math.pow(Math.abs(u), 2.1) * 0.23;
-    lowerLipPts.push(evalFrontPoint(u * 0.88, t, 0.01));
-  }
-  turntable.add(
-    new THREE.Mesh(
-      new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3(lowerLipPts),
-        40,
-        0.0085,
         10,
         false
       ),
@@ -2625,62 +3877,151 @@ export function buildAstraStation(
     )
   );
 
-  // 4C. Chrome Boomerang Fog-Light Accents sweeping around outer lower cheeks
-  for (const side of [1, -1] as const) {
-    const fogPts = [
-      evalStationSurface(side, 2.08, 0.12),
-      evalStationSurface(side, 1.98, 0.15),
-      evalStationSurface(side, 1.88, 0.22),
-      evalStationSurface(side, 1.82, 0.30),
-    ].map((p) => {
-      p.x += side * 0.008;
-      p.z += 0.008;
-      return p;
-    });
-    turntable.add(
-      new THREE.Mesh(
-        new THREE.TubeGeometry(
-          new THREE.CatmullRomCurve3(fogPts),
-          28,
-          0.009,
-          10,
-          false
-        ),
-        polishedChromeMat
-      )
-    );
-  }
+  // AUTHENTIC 3D CHROME OPEL BLITZ EMBLEM seated 100% PROUD ON TOP of the broad chrome wing bar!
+  const frontBadgeY = 0.588;
+  const fBadgeCenter = findFrontSurfaceAtXY(1, 0, frontBadgeY);
+  const fBadgeTop = findFrontSurfaceAtXY(1, 0, frontBadgeY + 0.045);
+  const fBadgeBot = findFrontSurfaceAtXY(1, 0, frontBadgeY - 0.045);
+  const fBadgeUpTan = new THREE.Vector3().subVectors(fBadgeTop, fBadgeBot).normalize();
+  const fBadgeNormal = new THREE.Vector3(0, -fBadgeUpTan.z, fBadgeUpTan.y).normalize();
+  const fBadgeXAxis = new THREE.Vector3(1, 0, 0);
+  const fBadgeYAxis = new THREE.Vector3().crossVectors(fBadgeNormal, fBadgeXAxis).normalize();
+  const fBadgeBasis = new THREE.Matrix4().makeBasis(fBadgeXAxis, fBadgeYAxis, fBadgeNormal);
 
-  // 4D. ZERO-CLIPPING CURVED FRONT DUTCH NL LICENSE PLATE ("MAXIMUS")
-  const frontPlateAnchor = evalFrontPoint(0, 0.27, 0.022);
+  const frontBlitz = buildOpelBlitzEmblem(
+    0.052,
+    polishedChromeMat,
+    stealthMatteTrim,
+    0.028
+  );
+  frontBlitz.quaternion.setFromRotationMatrix(fBadgeBasis);
+  frontBlitz.position.copy(fBadgeCenter).addScaledVector(fBadgeNormal, 0.024);
+  turntable.add(frontBlitz);
+
+  // 4B. WIDE MATTE-BLACK HORIZONTAL-SLATTED LOWER FRONT GRILLE (`05-TSK-4`, NO silver chrome ring!)
+  turntable.add(
+    buildFrontTrapezoidInsert(
+      0.395,
+      0.525,
+      (au) => 0.214 + au * au * 0.024,
+      (au) => 0.418 - au * au * 0.012,
+      0.006,
+      lowerGrilleMat
+    )
+  );
+
+  // 4C. RECESSED TRIANGULAR CORNER FOG-LAMP HOUSINGS WITH CRYSTAL REFLECTOR LENSES (`05-TSK-4`)
+  const buildFrontFogLamp = (side: 1 | -1): THREE.Mesh => {
+    const nu = 14;
+    const nv = 10;
+    const pos = new Float32Array((nu + 1) * (nv + 1) * 3);
+    const uvArr = new Float32Array((nu + 1) * (nv + 1) * 2);
+    for (let iu = 0; iu <= nu; iu++) {
+      const u = iu / nu; // 0 = inner lower corner -> 1 = outer raised corner
+      const xAbs = THREE.MathUtils.lerp(0.555, 0.770, u);
+      const yBot = THREE.MathUtils.lerp(0.228, 0.258, Math.pow(u, 1.1));
+      const yTop = THREE.MathUtils.lerp(0.292, 0.362, Math.pow(u, 0.85));
+      for (let iv = 0; iv <= nv; iv++) {
+        const v = iv / nv;
+        const y = THREE.MathUtils.lerp(yBot, yTop, v);
+        const p = findFrontSurfaceAtXY(side, xAbs, y);
+        const outDir = new THREE.Vector3(side * 0.65, 0.04, 0.76).normalize();
+        const dome = 0.006 + 0.005 * Math.sin(u * Math.PI) * Math.sin(v * Math.PI);
+        p.addScaledVector(outDir, dome);
+        const idx = iu * (nv + 1) + iv;
+        pos[idx * 3] = p.x;
+        pos[idx * 3 + 1] = p.y;
+        pos[idx * 3 + 2] = p.z;
+        uvArr[idx * 2] = u;
+        uvArr[idx * 2 + 1] = v;
+      }
+    }
+    const idxArr: number[] = [];
+    for (let iu = 0; iu < nu; iu++) {
+      for (let iv = 0; iv < nv; iv++) {
+        const v00 = iu * (nv + 1) + iv;
+        const v10 = (iu + 1) * (nv + 1) + iv;
+        const v01 = iu * (nv + 1) + (iv + 1);
+        const v11 = (iu + 1) * (nv + 1) + (iv + 1);
+        if (side === 1) {
+          idxArr.push(v00, v10, v11, v00, v11, v01);
+        } else {
+          idxArr.push(v00, v11, v10, v00, v01, v11);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    geo.setIndex(idxArr);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, fogLampMat);
+  };
+  turntable.add(buildFrontFogLamp(1));
+  turntable.add(buildFrontFogLamp(-1));
+
+  // Subtle matte-black front lower chin air-dam lip hugging the bottom edge of the front bumper
+  const chinPts: THREE.Vector3[] = [];
+  for (let k = -14; k <= 14; k++) {
+    const u = k / 14;
+    const s: 1 | -1 = u >= 0 ? 1 : -1;
+    const z = THREE.MathUtils.lerp(Z_FRONT, 1.84, Math.pow(Math.abs(u), 1.65));
+    const p = evalStationSurface(s, z, 0.015);
+    p.y -= 0.008;
+    chinPts.push(p);
+  }
+  turntable.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(chinPts),
+        44,
+        0.014,
+        8,
+        false
+      ),
+      rearDiffuserMat
+    )
+  );
+
+  // 4D. FLUSH-ATTACHED CURVED FRONT DUTCH NL LICENSE PLATE ("MAXIMUS")
+  //     Mounted cleanly at top of lower grille / bottom of painted bumper bridge (y = 0.368, matching `05-TSK-4`!)
+  const frontPlateY = 0.368;
+  const fPlateCenter = findFrontSurfaceAtXY(1, 0, frontPlateY);
+  const fPlateEdge = findFrontSurfaceAtXY(1, 0.255, frontPlateY);
+  const frontCurveDepth = THREE.MathUtils.clamp(
+    fPlateCenter.z - fPlateEdge.z,
+    0.014,
+    0.044
+  );
   const frontPlate = buildCurvedPlateUnit(
     0.506,
-    0.106,
-    0.042,
+    0.104,
+    frontCurveDepth,
     stealthMatteTrim,
-    plateFaceMat
+    plateFaceMat,
+    0.040
   );
-  frontPlate.position.copy(frontPlateAnchor);
+  frontPlate.position.set(0, frontPlateY, fPlateCenter.z + 0.015);
   turntable.add(frontPlate);
 
-  // 4E. FULL-WIDTH SWEEPING REAR BUMPER CHROME STRIP + DUAL REFLECTORS + LEFT EXHAUST
+  // 4E. AUTHENTIC OPEL ASTRA J SPORTS TOURER REAR BUMPER CHROME STRIP, CORNER REFLECTORS & EXHAUST (`GG JR 607`)
+  // Crisp dead-level horizontal chrome trim strip across the upper rear bumper right below the tailgate opening!
   const rearChromePts: THREE.Vector3[] = [];
-  for (let k = -12; k <= 12; k++) {
-    const u = k / 12;
+  for (let k = -16; k <= 16; k++) {
+    const u = k / 16;
     const side: 1 | -1 = u >= 0 ? 1 : -1;
-    const z = THREE.MathUtils.lerp(Z_REAR, -1.96, Math.pow(Math.abs(u), 1.7));
-    const t = 0.19 + Math.pow(Math.abs(u), 2.4) * 0.05;
-    const p = evalStationSurface(side, z, t);
-    p.z -= 0.01;
-    p.x += side * Math.abs(u) * 0.006;
+    const xAbs = Math.abs(u) * 0.745;
+    const p = findRearBumperAtXY(side, xAbs, 0.422);
+    const outDir = new THREE.Vector3(p.x * 0.45, 0.02, -1.0).normalize();
+    p.addScaledVector(outDir, 0.009);
     rearChromePts.push(p);
   }
   turntable.add(
     new THREE.Mesh(
       new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3(rearChromePts),
-        44,
-        0.0095,
+        52,
+        0.0075,
         10,
         false
       ),
@@ -2688,19 +4029,24 @@ export function buildAstraStation(
     )
   );
 
+  // Slim horizontal ruby-red rear bumper corner reflectors seated cleanly ABOVE the outer ends of the chrome strip (`GG JR 607`)
   for (const side of [1, -1] as const) {
-    const reflPts = [-2.18, -2.09, -2.0].map((z) => {
-      const p = evalStationSurface(side, z, 0.265);
-      p.z -= 0.01;
-      p.x += side * 0.008;
-      return p;
-    });
+    const reflPts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 6; k++) {
+      const f = k / 6;
+      const xAbs = THREE.MathUtils.lerp(0.555, 0.765, f);
+      const y = THREE.MathUtils.lerp(0.448, 0.458, f);
+      const p = findRearBumperAtXY(side, xAbs, y);
+      const outDir = new THREE.Vector3(p.x * 0.55, 0.02, -1.0).normalize();
+      p.addScaledVector(outDir, 0.009);
+      reflPts.push(p);
+    }
     turntable.add(
       new THREE.Mesh(
         new THREE.TubeGeometry(
           new THREE.CatmullRomCurve3(reflPts),
-          16,
-          0.011,
+          18,
+          0.0095,
           8,
           false
         ),
@@ -2709,11 +4055,12 @@ export function buildAstraStation(
     );
   }
 
+  // Single oval chrome exhaust tip tucked cleanly beneath the left side of the rear charcoal diffuser
   const exhaustTipGeo = new THREE.CylinderGeometry(0.036, 0.038, 0.14, 24, 1, true);
   exhaustTipGeo.rotateX(Math.PI / 2);
   const exhaustTip = new THREE.Mesh(exhaustTipGeo, polishedChromeMat);
-  exhaustTip.scale.set(1.45, 0.82, 1.0);
-  exhaustTip.position.set(0.45, 0.205, -2.20);
+  exhaustTip.scale.set(1.42, 0.80, 1.0);
+  exhaustTip.position.set(0.51, 0.212, -2.23);
   turntable.add(exhaustTip);
 
   // 4F. LOW-PROFILE BRUSHED-SILVER FLUSH INTEGRATED ROOF RAILS & SHARK FIN
@@ -2745,14 +4092,60 @@ export function buildAstraStation(
   sharkFin.position.set(0.0075, evalYTop(-1.60) - 0.008, -1.60);
   turntable.add(sharkFin);
 
-  for (const wx of [0.22, -0.25]) {
-    const wiper = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.007, 0.44, 4, 8),
+  // Authentic long opposed Opel Astra J front Aerotwin windshield wipers hugging the curved glass cowl!
+  // Each wiper spans ~70cm from its outer A-pillar pivot across and slightly past the windshield centerline.
+  const evalWindshieldAtX = (xTarget: number, zTarget: number): THREE.Vector3 => {
+    const side: 1 | -1 = xTarget >= 0 ? 1 : -1;
+    const xAbs = Math.abs(xTarget);
+    // Find exact t in [0.76, 1.0] where |x| matches xAbs (x decreases monotonically as t goes 0.76 -> 1.0)
+    let lo = 0.76;
+    let hi = 1.0;
+    for (let iter = 0; iter < 14; iter++) {
+      const mid = 0.5 * (lo + hi);
+      if (evalStationSurface(1, zTarget, mid).x > xAbs) lo = mid;
+      else hi = mid;
+    }
+    const p = evalStationSurface(side, zTarget, 0.5 * (lo + hi));
+    p.y += 0.008;
+    p.z += 0.006;
+    return p;
+  };
+
+  const frontWiperDefs: Array<{
+    xStart: number;
+    xEnd: number;
+    zStart: number;
+    zEnd: number;
+  }> = [
+    // Driver-side long blade (left A-pillar -> past center onto right half)
+    { xStart: 0.62, xEnd: -0.10, zStart: 1.032, zEnd: 0.962 },
+    // Passenger-side long blade (right A-pillar -> tucked neatly parallel below driver blade past center)
+    { xStart: -0.62, xEnd: 0.06, zStart: 1.044, zEnd: 0.996 },
+  ];
+
+  for (const w of frontWiperDefs) {
+    const wPts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 14; k++) {
+      const u = k / 14;
+      const x = THREE.MathUtils.lerp(w.xStart, w.xEnd, u);
+      const z = THREE.MathUtils.lerp(w.zStart, w.zEnd, Math.pow(u, 0.92));
+      wPts.push(evalWindshieldAtX(x, z));
+    }
+    // Main sleek long flat-blade wiper body
+    turntable.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wPts), 24, 0.0065, 8, false),
+        stealthMatteTrim
+      )
+    );
+    // Pivot cap anchoring the wiper arm cleanly into the cowl base
+    const pivotCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.014, 0.018, 12),
       stealthMatteTrim
     );
-    wiper.rotation.z = Math.PI / 2 + 0.08;
-    wiper.position.set(wx, 0.875, 1.02);
-    turntable.add(wiper);
+    pivotCap.position.copy(wPts[0]);
+    pivotCap.position.y -= 0.004;
+    turntable.add(pivotCap);
   }
 
   // =========================================================================
@@ -2823,10 +4216,10 @@ export function buildAstraStation(
     caliper: silverCaliperMat,
   };
   const wheelPlacements: Array<[number, number, boolean]> = [
-    [0.818, WHEEL_FRONT_Z, true],
-    [-0.818, WHEEL_FRONT_Z, false],
-    [0.818, WHEEL_REAR_Z, true],
-    [-0.818, WHEEL_REAR_Z, false],
+    [0.808, WHEEL_FRONT_Z, true],
+    [-0.808, WHEEL_FRONT_Z, false],
+    [0.808, WHEEL_REAR_Z, true],
+    [-0.808, WHEEL_REAR_Z, false],
   ];
   for (const [wx, wz, isLeft] of wheelPlacements) {
     const wheel = buildSilverMultiSpokeWheel(isLeft, wheelMats);
@@ -2964,6 +4357,30 @@ export function buildAstraStation(
       plateTexture.dispose();
       plateTexture = nextTex;
     },
+    updateCarColor(paintHex: string) {
+      metallicBlackPaint.color.set(paintHex);
+      const nextBodyTex = createAstraBodyTexturePack(maxAnisotropy, paintHex);
+      bodySurfaceMat.map = nextBodyTex.colorMap;
+      bodySurfaceMat.roughnessMap = nextBodyTex.roughnessMap;
+      bodySurfaceMat.metalnessMap = nextBodyTex.metalnessMap;
+      bodySurfaceMat.alphaMap = nextBodyTex.opaqueAlphaMap;
+      bodySurfaceMat.needsUpdate = true;
+      bodyGlassMat.alphaMap = nextBodyTex.glassAlphaMap;
+      bodyGlassMat.needsUpdate = true;
+      bodyTex.dispose();
+      bodyTex = nextBodyTex;
+
+      const nextRearTex = createRearTailgateTextures(maxAnisotropy, paintHex);
+      rearTailgateMat.map = nextRearTex.colorMap;
+      rearTailgateMat.roughnessMap = nextRearTex.roughnessMap;
+      rearTailgateMat.metalnessMap = nextRearTex.metalnessMap;
+      rearTailgateMat.alphaMap = nextRearTex.opaqueAlphaMap;
+      rearTailgateMat.needsUpdate = true;
+      rearTailgateGlassMat.alphaMap = nextRearTex.glassAlphaMap;
+      rearTailgateGlassMat.needsUpdate = true;
+      rearTex.dispose();
+      rearTex = nextRearTex;
+    },
     dispose() {
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
@@ -2977,6 +4394,12 @@ export function buildAstraStation(
       rearTex.dispose();
       outerTaillightTex.dispose();
       innerTaillightTex.dispose();
+      headlightTex.dispose();
+      grilleTex.dispose();
+      lowerGrilleTex.dispose();
+      fogLampTex.dispose();
+      blackLeatherTex.dispose();
+      interiorFabricTex.dispose();
       plateTexture.dispose();
       (Object.values(parts) as AnimatedPartRig[]).forEach((part) => {
         part.glow.dispose();

@@ -15,12 +15,14 @@ import {
 } from './buildAstraStation';
 import {
   createSingleDoorState,
+  DEFAULT_BG_COLOR,
+  DEFAULT_CAR_COLOR,
+  DEFAULT_FLOOR_COLOR,
+  DEFAULT_GLOW_COLOR,
   DOOR_PRESETS,
   DoorPartId,
   DoorStateMap,
   ExportProgressState,
-  GLOW_COLORS,
-  GlowColorId,
   SceneBackdropId,
   VIDEO_RESOLUTIONS,
   VideoExportConfig,
@@ -44,13 +46,22 @@ export interface AstraViewportHandle {
 
 interface AstraViewportProps {
   doorStates: DoorStateMap;
-  glowColorId: GlowColorId;
+  glowColorHex: string;
+  carColorHex: string;
+  floorColorHex: string;
+  backgroundColorHex: string;
   plateText: string;
   backdrop: SceneBackdropId;
   autoSpin: boolean;
   loopDurationSec: number;
   onExportProgress: (state: ExportProgressState) => void;
   onExportError: (msg: string | null) => void;
+}
+
+function deriveGlowSecondaryHex(primaryHex: string): string {
+  const c = new THREE.Color(primaryHex);
+  c.lerp(new THREE.Color(0xffffff), 0.56);
+  return `#${c.getHexString()}`;
 }
 
 const CAMERA_PRESETS: Record<
@@ -157,7 +168,10 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
   function AstraViewport(
     {
       doorStates,
-      glowColorId,
+      glowColorHex,
+      carColorHex,
+      floorColorHex,
+      backgroundColorHex,
       plateText,
       backdrop,
       autoSpin,
@@ -176,6 +190,11 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
     const loopDurationRef = useRef<number>(loopDurationSec);
     const backdropRef = useRef<SceneBackdropId>(backdrop);
     const plateTextRef = useRef<string>(plateText);
+    const carColorRef = useRef<string>(carColorHex || DEFAULT_CAR_COLOR);
+    const glowColorRef = useRef<string>(glowColorHex || DEFAULT_GLOW_COLOR);
+    const floorColorRef = useRef<string>(floorColorHex || DEFAULT_FLOOR_COLOR);
+    const bgColorRef = useRef<string>(backgroundColorHex || DEFAULT_BG_COLOR);
+    const lastAppliedCarColorRef = useRef<string>(carColorHex || DEFAULT_CAR_COLOR);
     const isRecordingRef = useRef<boolean>(false);
     const cancelRecordRef = useRef<boolean>(false);
 
@@ -216,10 +235,28 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
     }, [plateText]);
 
     useEffect(() => {
-      const opt =
-        GLOW_COLORS.find((g) => g.id === glowColorId) ?? GLOW_COLORS[0];
-      rigRef.current?.updateGlowColors(opt.primaryHex, opt.secondaryHex);
-    }, [glowColorId]);
+      const hex = glowColorHex || DEFAULT_GLOW_COLOR;
+      glowColorRef.current = hex;
+      rigRef.current?.updateGlowColors(hex, deriveGlowSecondaryHex(hex));
+    }, [glowColorHex]);
+
+    useEffect(() => {
+      const hex = carColorHex || DEFAULT_CAR_COLOR;
+      carColorRef.current = hex;
+      if (rigRef.current && lastAppliedCarColorRef.current !== hex) {
+        lastAppliedCarColorRef.current = hex;
+        rigRef.current.updateCarColor(hex);
+      }
+    }, [carColorHex]);
+
+    useEffect(() => {
+      const hex = floorColorHex || DEFAULT_FLOOR_COLOR;
+      floorColorRef.current = hex;
+      const floor = studioFloorRef.current;
+      if (floor) {
+        (floor.material as THREE.MeshStandardMaterial).color.set(hex);
+      }
+    }, [floorColorHex]);
 
     const applyBackdropToScene = (
       mode: SceneBackdropId,
@@ -228,6 +265,7 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
       rig: AstraStationRig,
       studioFloor: THREE.Mesh
     ) => {
+      const customBg = new THREE.Color(bgColorRef.current || DEFAULT_BG_COLOR);
       if (mode === 'transparent') {
         scene.background = null;
         scene.fog = null;
@@ -246,10 +284,16 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
         renderer.setClearColor(0x000000, 1);
         rig.contactShadow.visible = false;
         studioFloor.visible = false;
+      } else if (mode === 'custom-color') {
+        scene.background = customBg;
+        scene.fog = null;
+        renderer.setClearColor(customBg, 1);
+        rig.contactShadow.visible = false;
+        studioFloor.visible = false;
       } else {
-        scene.background = new THREE.Color(0x0b0e14);
-        scene.fog = new THREE.FogExp2(0x0b0e14, 0.042);
-        renderer.setClearColor(0x0b0e14, 1);
+        scene.background = customBg;
+        scene.fog = new THREE.FogExp2(customBg.getHex(), 0.042);
+        renderer.setClearColor(customBg, 1);
         rig.contactShadow.visible = true;
         studioFloor.visible = true;
       }
@@ -257,6 +301,7 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
 
     useEffect(() => {
       backdropRef.current = backdrop;
+      bgColorRef.current = backgroundColorHex || DEFAULT_BG_COLOR;
       if (
         rendererRef.current &&
         sceneRef.current &&
@@ -272,7 +317,7 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
           studioFloorRef.current
         );
       }
-    }, [backdrop]);
+    }, [backdrop, backgroundColorHex]);
 
     // Helper: snap all doors immediately to a given state (used for clean batch video export)
     const snapDoorsToState = (rig: AstraStationRig, states: DoorStateMap) => {
@@ -718,10 +763,10 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
         scene.add(sideSoftbox);
       }
 
-      // Subtle dark showroom floor (only shown in 'studio-dark' backdrop mode)
+      // Customizable showroom floor (shown in 'studio-dark' backdrop mode)
       const floorGeo = new THREE.CircleGeometry(14, 64);
       const floorMat = new THREE.MeshStandardMaterial({
-        color: 0x0d1118,
+        color: new THREE.Color(floorColorRef.current),
         roughness: 0.42,
         metalness: 0.25,
       });
@@ -732,16 +777,22 @@ export const AstraViewport = forwardRef<AstraViewportHandle, AstraViewportProps>
       scene.add(studioFloor);
       studioFloorRef.current = studioFloor;
 
-      // Build the Glossy Black Opel Astra J Sports Tourer Stationwagen!
+      // Build the Opel Astra J Sports Tourer Stationwagen with custom plate & paint!
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
-      const rig = buildAstraStation(maxAniso, plateTextRef.current);
+      lastAppliedCarColorRef.current = carColorRef.current;
+      const rig = buildAstraStation(
+        maxAniso,
+        plateTextRef.current,
+        carColorRef.current
+      );
       scene.add(rig.root);
       rigRef.current = rig;
 
       // Apply initial backdrop & glow color
-      const initGlow =
-        GLOW_COLORS.find((g) => g.id === glowColorId) ?? GLOW_COLORS[0];
-      rig.updateGlowColors(initGlow.primaryHex, initGlow.secondaryHex);
+      rig.updateGlowColors(
+        glowColorRef.current,
+        deriveGlowSecondaryHex(glowColorRef.current)
+      );
       applyBackdropToScene(
         backdropRef.current,
         renderer,
