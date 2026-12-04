@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* True transparency checkerboard pattern */
+.bg-checker-dark {
+  background-color: #161b26;
+  background-image:
+    linear-gradient(45deg, #1f2636 25%, transparent 25%),
+    linear-gradient(-45deg, #1f2636 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1f2636 75%),
+    linear-gradient(-45deg, transparent 75%, #1f2636 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0px;
+}
+
+.bg-checker-light {
+  background-color: #e9eef5;
+  background-image:
+    linear-gradient(45deg, #d7dfe9 25%, transparent 25%),
+    linear-gradient(-45deg, #d7dfe9 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #d7dfe9 75%),
+    linear-gradient(-45deg, transparent 75%, #d7dfe9 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0px;
+}
+
+@keyframes floatCar {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-7px) scale(1.012);
+  }
+}
+
+.animate-float-car {
+  animation: floatCar 3.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-car {
+    animation: none;
+  }
+}

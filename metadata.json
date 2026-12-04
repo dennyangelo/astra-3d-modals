@@ -1,0 +1,6 @@
+{
+  "name": "Astra J 3D Icon Studio",
+  "description": "3D transparante PNG-icons van een zwarte Opel Astra J met open achterbak, motorkap en alle vier de deuren.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
